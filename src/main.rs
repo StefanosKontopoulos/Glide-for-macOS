@@ -206,17 +206,29 @@ unsafe fn flip_focus(hwnd: HWND) {
     unsafe { focus(hwnd, minutes as u64 * 60) };
 }
 
-/// Takes the shortcuts, except those that type a letter on this keyboard.
+/// The shortcuts we really have, one bit for each id: another program may have been first.
+static TAKEN: AtomicU32 = AtomicU32::new(0);
+
+/// Takes the shortcuts that are switched on, except those that type a letter on this keyboard.
 unsafe fn shortcuts(hwnd: HWND, layout: HKL) {
-    let keys = [('G' as u16, MOD_NOREPEAT), (VK_OEM_PLUS, 0), (VK_OEM_MINUS, 0), ('F' as u16, MOD_NOREPEAT), ('M' as u16, MOD_NOREPEAT)];
-    for (id, (key, repeat)) in (1..).zip(keys) {
+    let keys = [
+        ('G' as u16, MOD_NOREPEAT, settings::KEY_GLIDE),
+        (VK_OEM_PLUS, 0, settings::KEY_SIZE),
+        (VK_OEM_MINUS, 0, settings::KEY_SIZE),
+        ('F' as u16, MOD_NOREPEAT, settings::KEY_FOCUS),
+        ('M' as u16, MOD_NOREPEAT, settings::KEY_MIC),
+    ];
+    let mut taken = 0;
+    for (id, (key, repeat, switch)) in (1..).zip(keys) {
         unsafe {
             UnregisterHotKey(hwnd, id);
-            if !sense::types_a_letter(key, layout) {
-                RegisterHotKey(hwnd, id, MOD_CONTROL | MOD_ALT | repeat, key as u32);
+            let wanted = is(settings::SHORTCUTS) && is(switch) && !sense::types_a_letter(key, layout);
+            if wanted && RegisterHotKey(hwnd, id, MOD_CONTROL | MOD_ALT | repeat, key as u32) != 0 {
+                taken |= 1 << id;
             }
         }
     }
+    TAKEN.store(taken, Relaxed);
 }
 
 unsafe fn run() {
@@ -283,7 +295,7 @@ unsafe fn run() {
         let mut stranger = (null_mut(), None);
         let mut ask_at = 60.0;
         let mut was_at = (0, 0);
-        let mut keyboard = null_mut();
+        let (mut keyboard, mut switches) = (null_mut(), [0; 5]);
         let (mut snip, mut kept) = (sense::Snip::default(), sense::Kept::default());
         // when the mouse last did something, how far the cursor has swollen, and how visible it is
         let (mut stirred, mut swell, mut fade, mut video) = ((0.0, (0, 0)), 0.0, 1.0f64, false);
@@ -320,9 +332,10 @@ unsafe fn run() {
             }
             if now - checked > 0.1 {
                 checked = now;
-                let layout = sense::layout();
-                if !layout.is_null() && layout != keyboard {
-                    keyboard = layout;
+                let layout = Some(sense::layout()).filter(|l| !l.is_null()).unwrap_or(keyboard);
+                let now_on = std::array::from_fn(|i| get(settings::SHORTCUTS + i));
+                if (layout, now_on) != (keyboard, switches) {
+                    (keyboard, switches) = (layout, now_on);
                     shortcuts(hwnd, layout);
                 }
                 place = place_of(at);
@@ -379,7 +392,12 @@ unsafe fn run() {
                 }
                 worn = Some(costume);
                 menu_glass = MenuGlass::default();
-            } else if shape.is_none() && !stand_in && worn.is_some() && (asked || known.iter().any(|k| k.0 == info.hCursor)) {
+            } else if shape.is_none()
+                && !stand_in
+                && worn.is_some()
+                && (asked || place != Place::Desktop || known.iter().any(|k| k.0 == info.hCursor))
+            {
+                // off the desktop we never draw, so there the cursors go back even if this one is not a Windows one
                 undress();
                 worn = None;
             }
@@ -753,11 +771,16 @@ unsafe fn menu(hwnd: HWND) {
         let m = CreatePopupMenu();
         let tick = |on: bool| if on { MF_CHECKED } else { 0 };
         let line = |m| AppendMenuW(m, MF_SEPARATOR, 0, null());
+        // names the shortcut only when it works
+        let label = |name: &str, id: u32, keys: &str| -> Vec<u16> {
+            let keys = if TAKEN.load(Relaxed) & 1 << id != 0 { keys } else { "" };
+            format!("{name}\t{keys}\0").encode_utf16().collect()
+        };
         AppendMenuW(m, 0, SETTINGS, w!("Settings"));
         SetMenuDefaultItem(m, SETTINGS as u32, 0);
-        AppendMenuW(m, tick(is(settings::ON)), TOGGLE, w!("Glide cursor\tCtrl+Alt+G"));
-        let label = if FOCUS_END.load(Relaxed) == 0 { w!("Start focus time\tCtrl+Alt+F") } else { w!("Stop focus time\tCtrl+Alt+F") };
-        AppendMenuW(m, 0, FOCUS_ITEM, label);
+        AppendMenuW(m, tick(is(settings::ON)), TOGGLE, label("Glide cursor", 1, "Ctrl+Alt+G").as_ptr());
+        let focus = if FOCUS_END.load(Relaxed) == 0 { "Start focus time" } else { "Stop focus time" };
+        AppendMenuW(m, 0, FOCUS_ITEM, label(focus, 4, "Ctrl+Alt+F").as_ptr());
         line(m);
         for (i, name) in [w!("Glass"), w!("Metal"), w!("Ink"), w!("Clay")].into_iter().enumerate() {
             AppendMenuW(m, tick(!is(settings::CONTRAST) && get(settings::MATERIAL) as usize == i), MATERIAL + i, name);
@@ -774,7 +797,7 @@ unsafe fn menu(hwnd: HWND) {
             AppendMenuW(sizes, tick(get(settings::SIZE) == percent), PERCENT + percent as usize, name.as_ptr());
         }
         // the parent menu owns this one and destroys it too
-        AppendMenuW(m, MF_POPUP, sizes as usize, w!("Size\tCtrl+Alt+Plus / Minus"));
+        AppendMenuW(m, MF_POPUP, sizes as usize, label("Size", 2, "Ctrl+Alt+Plus / Minus").as_ptr());
         line(m);
         AppendMenuW(m, 0, QUIT, w!("Quit"));
         let mut at = POINT { x: 0, y: 0 };

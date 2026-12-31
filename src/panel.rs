@@ -104,6 +104,15 @@ fn obey(command: &str) {
     }
 }
 
+/// "Text size" in Windows' accessibility settings, 1 to 2.25. The pages grow with it, so their windows have to as well.
+fn text_size() -> f32 {
+    let (mut percent, mut len) = (100u32, 4u32);
+    let into = &mut percent as *mut u32 as _;
+    let at = w!("Software\\Microsoft\\Accessibility");
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, at, w!("TextScaleFactor"), RRF_RT_REG_DWORD, null_mut(), into, &mut len) };
+    percent.clamp(100, 225) as f32 / 100.0
+}
+
 /// Puts the window in the corner by the clock, on the screen the mouse is on.
 /// Returns a picture of the desktop that it is about to cover, for the glass to bend.
 /// ponytail: one picture per opening. Clicking elsewhere closes the panel, so it rarely gets old.
@@ -117,7 +126,8 @@ fn place(window: &Window) -> Vec<u8> {
         let (mut dpi, mut same) = (96, 96);
         GetDpiForMonitor(screen, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
         let area = info.rcWork;
-        let fit = |v: f32, most: i32| ((v * dpi as f32 / 96.0) as i32).min(most).max(1);
+        let scale = dpi as f32 / 96.0 * text_size();
+        let fit = |v: f32, most: i32| ((v * scale) as i32).min(most).max(1);
         let (w, h) = (fit(ROOM.0, area.right - area.left), fit(ROOM.1, area.bottom - area.top));
         let (x, y) = (area.right - w, area.bottom - h);
         // twice, because moving to a screen with another scaling changes the size
@@ -250,7 +260,7 @@ fn big_window(target: &EventLoopWindowTarget<String>) -> Option<Window> {
         GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mut info);
         let area = info.rcWork;
         window.set_outer_position(PhysicalPosition::new(area.left + 40, area.top + 40)); // first, for its scaling
-        let scale = window.scale_factor();
+        let scale = window.scale_factor() * text_size() as f64;
         let (w, h) = ((size.width * scale) as i32, (size.height * scale) as i32);
         let (w, h) = (w.min(area.right - area.left - 24), h.min(area.bottom - area.top - 24));
         window.set_inner_size(PhysicalSize::new(w as u32, h as u32));

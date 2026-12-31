@@ -82,6 +82,8 @@ One window with every option, and a small panel near the clock. Both follow Wind
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F</kbd> | Start or stop the focus timer |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd> | Mute or unmute the microphone |
 
+You can switch off each of them, or all at once, in the app window under **App**.
+
 On some keyboards one of these types a letter or a common sign, such as <kbd>AltGr</kbd> + <kbd>+</kbd> for `]` in Italian. Glide leaves that shortcut to your keyboard. Everything here except the microphone is also in the menu of the icon near the clock.
 
 ## Privacy
