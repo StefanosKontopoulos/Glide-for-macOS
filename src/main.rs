@@ -513,8 +513,10 @@ unsafe fn run() {
             let gone = info.flags == 0 || info.hCursor.is_null();
             let clicks = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].map(|k| GetAsyncKeyState(k as i32) as u16);
             let shape = if gone { shape } else { grip.step(shape, clicks[0] & 0x8000 != 0) };
-            // hidden because of typing: stay as long as there is a badge to show
-            let shape = kept.step(shape, gone, &sense::Hands::now(), now).filter(|_| !gone || !parts.is_empty());
+            // hidden because of typing: stay as long as there is a badge to show, or one may come with the next key
+            let hands = sense::Hands::now();
+            let badge = !parts.is_empty() || is(settings::TYPING) && hands.typed_lately();
+            let shape = kept.step(shape, gone, &hands, now).filter(|_| !gone || badge);
             let showing = gone || info.flags == CURSOR_SHOWING;
             let shape = shape.filter(|_| is(settings::ON) && readable && showing && place == Place::Desktop && !asked);
             // recorders draw Windows' own cursor even while it is hidden, so while we draw it wears something else
@@ -602,6 +604,7 @@ unsafe fn run() {
                 seen = None; // nothing of us is on the screen yet, so draw even if the mouse is still
                 g = Glide::new(at.x as f64, at.y as f64);
                 g.size.x = chosen;
+                g.wear(shape);
                 g.tone.x = dark as u8 as f64;
                 tag.jump(g.x.x, g.y.x);
                 last = now;

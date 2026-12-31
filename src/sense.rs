@@ -59,6 +59,11 @@ impl Hands {
     fn keys(&self) -> bool {
         !self.deaf && self.input.wrapping_sub(self.mouse) as i32 > 50
     }
+
+    /// As long as the Typing badge would stay after the last key, and a little more so that it goes first.
+    pub fn typed_lately(&self) -> bool {
+        self.keys() && self.tick.wrapping_sub(self.input) < 1400
+    }
 }
 
 /// Typing is a few keys in a row, not one shortcut.
@@ -644,6 +649,8 @@ mod tests {
         let h = |input, mouse| Hands { input, mouse, tick: input + 20, deaf: false };
         assert_eq!(k.step(Some(2), false, &h(9000, 8000), 1.0), Some(2));
         assert_eq!(k.step(None, true, &h(9000, 8000), 1.1), Some(2)); // hidden by a key
+        assert!(h(9000, 8000).typed_lately() && !h(9000, 9000).typed_lately());
+        assert!(!Hands { tick: 10500, ..h(9000, 8000) }.typed_lately()); // typing stopped, so the app may hide it
         assert_eq!(k.step(None, true, &h(9500, 8000), 9.0), Some(2));
         assert_eq!(k.step(None, true, &h(9900, 9900), 9.1), Some(2)); // the mouse moves: a moment for the app
         assert_eq!(k.step(None, true, &h(9950, 9950), 9.4), None); // and it stays hidden
