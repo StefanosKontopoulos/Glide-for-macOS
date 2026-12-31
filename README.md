@@ -125,7 +125,9 @@ It shows in recordings and screen sharing, and stays out of screenshots. If you 
 <summary><b>When do I see my normal cursor?</b></summary>
 <br>
 
-In the Start menu, in fullscreen games and over cursors made by other apps.
+In fullscreen games and over cursors made by other apps.
+
+Over the Start menu, snap layouts and other Windows menus, Glide keeps its look but does not glide.
 
 </details>
 

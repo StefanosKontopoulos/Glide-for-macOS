@@ -66,6 +66,51 @@ static ICON: AtomicIsize = AtomicIsize::new(0);
 static FOCUS_END: AtomicU64 = AtomicU64::new(0);
 static FOCUS_LEN: AtomicU64 = AtomicU64::new(1);
 
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    Desktop,
+    /// The Start menu, snap layouts and other layers that Windows always keeps above us.
+    Above,
+    Game,
+}
+
+/// Glass over Windows' own menus: a system cursor, drawn again as the mouse moves.
+#[derive(Default)]
+struct MenuGlass {
+    at: (i32, i32),
+    moved: Option<Instant>,
+    drawn: Option<((i32, i32), u32, u32)>,
+    /// The scale at which a cursor turned out to fit.
+    fits: Option<(u32, f32)>,
+}
+
+impl MenuGlass {
+    unsafe fn step(&mut self, eye: &Eye, artist: &mut Artist, (shape, id): (usize, u32), at: POINT, c: f32, dark: bool) {
+        if self.at != (at.x, at.y) {
+            (self.at, self.moved) = ((at.x, at.y), Some(Instant::now()));
+        }
+        let moving = self.moved.is_some_and(|t| t.elapsed().as_millis() < 300);
+        let near = (60.0 * c) as i32;
+        let around = |r: i32| (at.x - r, at.y - r, 2 * r, 2 * r);
+        eye.look_bare(around(near + 100), moving); // some room for a mouse on the move
+        let view = Some((self.at, eye.serial(), id));
+        let behind = eye.latest();
+        if self.drawn != view && overlay::covers(&behind, around(near)) {
+            let c = self.fits.filter(|f| f.0 == id).map_or(c, |f| f.1);
+            let (pic, hot, c) = sketch(artist, shape, GLASS, c, dark, Some((&behind, at)));
+            unsafe { SetSystemCursor(icon(pic, Some(hot)), id) };
+            (self.drawn, self.fits) = (view, Some((id, c)));
+        }
+        unsafe {
+            if !moving {
+                MsgWaitForMultipleObjects(0, null(), 0, 60, QS_ALLINPUT);
+            } else if DwmFlush() != 0 {
+                Sleep(8);
+            }
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if let [_, flag, pid] = &args[..]
@@ -217,6 +262,7 @@ unsafe fn run() {
         ]
         .map(|(id, shape)| (LoadCursorW(null_mut(), id), shape, id as usize as u32));
         let mut worn = None;
+        let mut menu_glass = MenuGlass::default();
 
         let mut g = Glide::new(0.0, 0.0);
         let mut tag = Tag::new(0.0, 0.0);
@@ -224,7 +270,7 @@ unsafe fn run() {
         let (mut parts, mut screen) = (vec![], RECT { left: 0, top: 0, right: 0, bottom: 0 });
         let start = Instant::now();
         let (mut last, mut checked) = (0.0, -1.0);
-        let (mut covered, mut calm, mut hidden, mut dark) = (false, false, false, false);
+        let (mut place, mut calm, mut hidden, mut dark) = (Place::Desktop, false, false, false);
         let (mut bending, mut waiting, mut tick_until) = (None, None::<f64>, 0.0);
         let (mut dragged, mut scrolled) = ((0.0, 0.0), -1.0);
         let mut seen = None;
@@ -273,7 +319,7 @@ unsafe fn run() {
                     keyboard = layout;
                     shortcuts(hwnd, layout);
                 }
-                covered = out_of_reach(at);
+                place = place_of(at);
                 calm = animations_off();
                 video = is(settings::VIDEO) && video_playing();
                 parts = news.parts(now);
@@ -289,21 +335,21 @@ unsafe fn run() {
                 }
             }
             let material = if is(settings::CONTRAST) { CONTRAST } else { get(settings::MATERIAL) as usize };
-            let bend = material == GLASS && is(settings::BEND);
+            let bend_wanted = material == GLASS && is(settings::BEND);
             let still = is(settings::SHARE);
             // recordings see us, screenshots do not. Nor do recordings when a picture stands in or the glass
             // would otherwise bend itself
-            let out = snip.step(now) || still || bend && !eye.clean();
+            let out = snip.step(now) || still || bend_wanted && !eye.clean();
             if bending.map(|b: (bool, bool)| b.0) != Some(out) {
                 let ok = [&fx_window, &tag_window, &cursor, &dot_window].map(|w| w.leave_out_of_captures(out));
                 bending = Some((out, ok == [true; 4]));
             }
             // when neither way works, the glass stays clear
             let alone = eye.clean() || out && bending.is_some_and(|b| b.1);
-            let bend = bend && alone;
+            let bend = bend_wanted && alone;
 
             // Anything we cannot draw faithfully keeps the normal cursor: app-made cursors, hidden
-            // cursors in games and videos, the Start menu, and when Glide is off.
+            // cursors in games and videos, and when Glide is off.
             let shape = known.iter().find(|k| k.0 == info.hCursor).map(|k| k.1).or_else(|| {
                 if stranger.0 != info.hCursor {
                     stranger = (info.hCursor, sense::stranger(info.hCursor));
@@ -314,15 +360,18 @@ unsafe fn run() {
             // hidden because of typing: stay as long as there is a badge to show
             let shape = kept.step(shape, gone, &sense::Hands::now(), now).filter(|_| !gone || !parts.is_empty());
             let showing = gone || info.flags == CURSOR_SHOWING;
-            let shape = shape.filter(|_| is(settings::ON) && readable && showing && !covered && !asked);
+            let shape = shape.filter(|_| is(settings::ON) && readable && showing && place == Place::Desktop && !asked);
             // recorders draw Windows' own cursor even while it is hidden, so while we draw it wears something else
-            let costume = still.then(|| (material, get(settings::SIZE), scale.to_bits(), dark));
-            if shape.is_some() && worn != Some(costume) {
+            // and so it does over Windows' own menus, where we cannot draw
+            let stand_in = place == Place::Above && is(settings::ON) && !asked;
+            let costume = (still || stand_in).then(|| (material, get(settings::SIZE), scale.to_bits(), dark));
+            if (shape.is_some() || stand_in) && worn != Some(costume) {
                 for (_, shape, id) in known {
                     SetSystemCursor(costume.map_or_else(|| blank(), |_| picture(&mut artist, shape, material, scale, dark)), id);
                 }
                 worn = Some(costume);
-            } else if shape.is_none() && worn.is_some() && (asked || known.iter().any(|k| k.0 == info.hCursor)) {
+                menu_glass = MenuGlass::default();
+            } else if shape.is_none() && !stand_in && worn.is_some() && (asked || known.iter().any(|k| k.0 == info.hCursor)) {
                 undress();
                 worn = None;
             }
@@ -335,8 +384,16 @@ unsafe fn run() {
                     w.hide();
                 }
                 effects.clear();
-                eye.close();
                 waiting = None;
+                if stand_in
+                    && bend_wanted
+                    && let Some(&(_, shape, id)) = known.iter().find(|k| k.0 == info.hCursor)
+                {
+                    let c = scale * get(settings::SIZE) as f32 / 100.0;
+                    menu_glass.step(&eye, &mut artist, (shape, id), at, c, dark);
+                    continue;
+                }
+                eye.close();
                 if asked {
                     menu(hwnd); // blocks this loop, which is why the mouse was handed back first
                 } else {
@@ -550,22 +607,22 @@ unsafe fn animations_off() -> bool {
     }
 }
 
-/// Fullscreen games, and system layers such as the Start menu that Windows always keeps above us.
-unsafe fn out_of_reach(at: POINT) -> bool {
+unsafe fn place_of(at: POINT) -> Place {
     unsafe {
         let mut state = 0;
         if SHQueryUserNotificationState(&mut state) == 0 && state == QUNS_RUNNING_D3D_FULL_SCREEN {
-            return true;
+            return Place::Game;
         }
         // GetWindowBand is undocumented; if it ever goes away we just skip this check
         let user32 = GetModuleHandleW(w!("user32.dll"));
         let Some(f) = GetProcAddress(user32, c"GetWindowBand".as_ptr() as _) else {
-            return false;
+            return Place::Desktop;
         };
         let get_band: unsafe extern "system" fn(HWND, *mut u32) -> i32 = std::mem::transmute(f);
         let mut band = 0;
         const DESKTOP: u32 = 1;
-        get_band(GetAncestor(WindowFromPoint(at), GA_ROOT), &mut band) != 0 && band > DESKTOP
+        let above = get_band(GetAncestor(WindowFromPoint(at), GA_ROOT), &mut band) != 0 && band > DESKTOP;
+        if above { Place::Above } else { Place::Desktop }
     }
 }
 
@@ -621,17 +678,25 @@ unsafe fn blank() -> HCURSOR {
 
 /// Glide standing still, as a normal Windows cursor.
 unsafe fn picture(artist: &mut Artist, shape: usize, material: usize, scale: f32, dark: bool) -> HCURSOR {
+    let (pic, hot, _) = sketch(artist, shape, material, scale * get(settings::SIZE) as f32 / 100.0, dark, None);
+    unsafe { icon(pic, Some(hot)) }
+}
+
+type Under<'a> = Option<(&'a Behind, POINT)>;
+
+/// That picture, where its tip is, and the scale that made it fit. Glass bends what is under it.
+fn sketch(artist: &mut Artist, shape: usize, material: usize, mut c: f32, dark: bool, under: Under) -> (Pixmap, (u32, u32), f32) {
     let mut g = Glide::new(0.0, 0.0);
     g.blend.iter_mut().enumerate().for_each(|(i, b)| b.x = (i == shape) as u8 as f64);
     g.tone.x = dark as u8 as f64;
-    let mut c = scale * get(settings::SIZE) as f32 / 100.0;
     // Windows squeezes anything larger than this, and the tip would no longer be where the mouse is
     let most = unsafe { GetSystemMetrics(SM_CXCURSOR) }.max(32) as u32;
     loop {
         let hot = (18.0 * c).ceil() as u32;
         let px = hot + (40.0 * c).ceil() as u32;
         let mut pic = Pixmap::new(px, px).unwrap();
-        let look = Look { material, scale: c, time: 1.2, behind: None, corner: (0.0, 0.0) };
+        let corner = under.map_or((0.0, 0.0), |(_, at)| ((at.x - hot as i32) as f32, (at.y - hot as i32) as f32));
+        let look = Look { material, scale: c, time: 1.2, behind: under.map(|u| u.0), corner };
         artist.draw(&mut pic.as_mut(), &g, (hot as f32, hot as f32), &look);
         let drawn = pic.pixels().iter().enumerate().filter(|(_, p)| p.alpha() > 24).map(|(i, _)| (i as u32 % px, i as u32 / px));
         let (x, y, x1, y1) = drawn.fold((hot, hot, hot, hot), |b, (x, y)| (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y)));
@@ -642,7 +707,7 @@ unsafe fn picture(artist: &mut Artist, shape: usize, material: usize, scale: f32
         }
         let mut cut = Pixmap::new(most, most).unwrap();
         cut.draw_pixmap(-(x as i32), -(y as i32), pic.as_ref(), &Default::default(), Default::default(), None);
-        return unsafe { icon(cut, Some((hot - x, hot - y))) };
+        return (cut, (hot - x, hot - y), c);
     }
 }
 
@@ -762,5 +827,36 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             _ => return DefWindowProcW(hwnd, msg, wp, lp),
         }
         0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn glass_in_a_picture_bends_what_is_behind_it() {
+        let stripes = (0..200 * 200).map(|i| if i % 200 / 4 % 2 == 0 { 0 } else { 0xFFFFFF }).collect();
+        let screen = Behind { x: 500, y: 300, w: 200, h: 200, px: stripes };
+        let mut artist = Artist::new();
+        let mut draw =
+            |under: Option<(i32, i32)>| sketch(&mut artist, ARROW, GLASS, 1.0, false, under.map(|(x, y)| (&screen, POINT { x, y })));
+        let (plain, tip, _) = draw(None);
+        let (bent, same_tip, _) = draw(Some((600, 400)));
+        assert_eq!(tip, same_tip);
+        let count = |light: std::ops::Range<u8>| bent.pixels().iter().filter(|p| p.alpha() > 250 && light.contains(&p.green())).count();
+        assert!(count(0..110) > 40 && count(180..255) > 40, "both stripes show");
+        assert!(draw(Some((604, 400))).0 != bent, "it follows the mouse");
+        assert!(draw(Some((0, 0))).0 == plain, "nothing was read there");
+    }
+
+    #[test]
+    fn a_picture_that_fits_is_drawn_the_same_again() {
+        let mut artist = Artist::new();
+        for shape in 0..SHAPES {
+            let (first, tip, c) = sketch(&mut artist, shape, GLASS, 3.0, false, None);
+            assert!(c < 3.0, "shape {shape} has to shrink");
+            assert!(sketch(&mut artist, shape, GLASS, c, false, None) == (first, tip, c), "shape {shape}");
+        }
     }
 }
