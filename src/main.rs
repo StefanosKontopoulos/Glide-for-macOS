@@ -85,17 +85,22 @@ struct MenuGlass {
 }
 
 impl MenuGlass {
-    unsafe fn step(&mut self, eye: &Eye, artist: &mut Artist, (shape, id): (usize, u32), at: POINT, c: f32, dark: bool) {
+    /// Draws the glass, if there is any, and says whether it is dark there.
+    unsafe fn step(&mut self, eye: &Eye, artist: &mut Artist, glass: Option<(usize, u32)>, at: POINT, c: f32, dark: bool) -> bool {
         if self.at != (at.x, at.y) {
             (self.at, self.moved) = ((at.x, at.y), Some(Instant::now()));
         }
-        let moving = self.moved.is_some_and(|t| t.elapsed().as_millis() < 300);
+        let moving = glass.is_some() && self.moved.is_some_and(|t| t.elapsed().as_millis() < 300);
         let near = (60.0 * c) as i32;
         let around = |r: i32| (at.x - r, at.y - r, 2 * r, 2 * r);
         eye.look_bare(around(near + 100), moving); // some room for a mouse on the move
-        let view = Some((self.at, eye.serial(), id));
+        let serial = eye.serial();
         let behind = eye.latest();
-        if self.drawn != view && overlay::covers(&behind, around(near)) {
+        if let Some((shape, id)) = glass
+            && let view = Some((self.at, serial, id))
+            && self.drawn != view
+            && overlay::covers(&behind, around(near))
+        {
             let c = self.fits.filter(|f| f.0 == id).map_or(c, |f| f.1);
             let (pic, hot, c) = sketch(artist, shape, GLASS, c, dark, Some((&behind, at)));
             unsafe { SetSystemCursor(icon(pic, Some(hot)), id) };
@@ -103,11 +108,12 @@ impl MenuGlass {
         }
         unsafe {
             if !moving {
-                MsgWaitForMultipleObjects(0, null(), 0, 60, QS_ALLINPUT);
+                MsgWaitForMultipleObjects(0, null(), 0, 30, QS_ALLINPUT);
             } else if DwmFlush() != 0 {
                 Sleep(8);
             }
         }
+        behind.brightness(at.x, at.y, near / 2).map_or(dark, |b| b < if dark { 140 } else { 115 })
     }
 }
 
@@ -364,7 +370,9 @@ unsafe fn run() {
             // recorders draw Windows' own cursor even while it is hidden, so while we draw it wears something else
             // and so it does over Windows' own menus, where we cannot draw
             let stand_in = place == Place::Above && is(settings::ON) && !asked;
-            let costume = (still || stand_in).then(|| (material, get(settings::SIZE), scale.to_bits(), dark));
+            // not while sharing: the menu would stay in the picture afterwards
+            let menu_bend = stand_in && bend_wanted && !still;
+            let costume = (still || stand_in).then(|| (material, get(settings::SIZE), scale.to_bits(), dark, menu_bend));
             if (shape.is_some() || stand_in) && worn != Some(costume) {
                 for (_, shape, id) in known {
                     SetSystemCursor(costume.map_or_else(|| blank(), |_| picture(&mut artist, shape, material, scale, dark)), id);
@@ -385,12 +393,10 @@ unsafe fn run() {
                 }
                 effects.clear();
                 waiting = None;
-                if stand_in
-                    && bend_wanted
-                    && let Some(&(_, shape, id)) = known.iter().find(|k| k.0 == info.hCursor)
-                {
+                if stand_in {
+                    let glass = known.iter().find(|k| menu_bend && k.0 == info.hCursor).map(|k| (k.1, k.2));
                     let c = scale * get(settings::SIZE) as f32 / 100.0;
-                    menu_glass.step(&eye, &mut artist, (shape, id), at, c, dark);
+                    dark = menu_glass.step(&eye, &mut artist, glass, at, c, dark);
                     continue;
                 }
                 eye.close();
