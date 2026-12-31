@@ -129,6 +129,8 @@ impl Overlay {
 struct Want {
     on: bool,
     moving: bool,
+    /// Copy the screen as it is, instead of looking through our windows.
+    bare: bool,
     area: (i32, i32, i32, i32),
 }
 
@@ -174,8 +176,17 @@ impl Eye {
     }
 
     pub fn look(&self, x: i32, y: i32, w: i32, h: i32, moving: bool) {
-        let was = std::mem::replace(&mut *self.0.want.lock().unwrap(), Want { on: true, moving, area: (x, y, w, h) });
-        if moving && !was.moving || !was.on {
+        self.ask(Want { on: true, moving, bare: false, area: (x, y, w, h) });
+    }
+
+    /// For when our windows are hidden: also sees Windows' own menus.
+    pub fn look_bare(&self, area: (i32, i32, i32, i32), moving: bool) {
+        self.ask(Want { on: true, moving, bare: true, area });
+    }
+
+    fn ask(&self, want: Want) {
+        let was = std::mem::replace(&mut *self.0.want.lock().unwrap(), want);
+        if want.moving && !was.moving || !was.on {
             unsafe { SetEvent(self.0.asked as HANDLE) };
         }
     }
@@ -287,13 +298,17 @@ unsafe fn watch(s: &Shared, ours: [HWND; 4], mut lenses: Vec<Lens>) {
                 rest(s.asked as HANDLE, 120);
                 continue;
             };
-            let clear = if Instant::now() >= retry { look_through(&mut lenses, ours, area) } else { None };
-            let clear = clear.filter(|shot| believable(shot, &mut trusted));
-            if clear.is_none() && Instant::now() >= retry {
-                retry = Instant::now() + Duration::from_secs(3);
-            }
-            s.clean.store(clear.is_some(), Relaxed);
-            let shot = clear.unwrap_or_else(|| grab(&mut canvas, area));
+            let shot = if want.bare {
+                grab(&mut canvas, area)
+            } else {
+                let clear = if Instant::now() >= retry { look_through(&mut lenses, ours, area) } else { None };
+                let clear = clear.filter(|shot| believable(shot, &mut trusted));
+                if clear.is_none() && Instant::now() >= retry {
+                    retry = Instant::now() + Duration::from_secs(3);
+                }
+                s.clean.store(clear.is_some(), Relaxed);
+                clear.unwrap_or_else(|| grab(&mut canvas, area))
+            };
             let same = (shot.x, shot.y, shot.w, shot.h) == (last.x, last.y, last.w, last.h) && shot.px == last.px;
             if !same {
                 last = Arc::new(shot);
@@ -324,6 +339,12 @@ unsafe fn on_desktop((x, y, w, h): (i32, i32, i32, i32)) -> Option<(i32, i32, i3
     let (x1, y1) = ((x + w).min(right), (y + h).min(bottom));
     let (x, y) = (x.max(left), y.max(top));
     (x1 - x > 1 && y1 - y > 1).then_some((x, y, x1 - x, y1 - y))
+}
+
+/// Whether a picture shows all of an area that is on the desktop.
+pub fn covers(shot: &Behind, area: (i32, i32, i32, i32)) -> bool {
+    unsafe { on_desktop(area) }
+        .is_some_and(|(x, y, w, h)| shot.x <= x && shot.y <= y && shot.x + shot.w >= x + w && shot.y + shot.h >= y + h)
 }
 
 /// Some graphics drivers only ever give the magnifier black pictures. So black means nothing until
