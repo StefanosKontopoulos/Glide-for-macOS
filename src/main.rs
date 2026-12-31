@@ -313,6 +313,7 @@ unsafe fn run() {
             let now = start.elapsed().as_secs_f64();
 
             let mut info = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..std::mem::zeroed() };
+            // Windows refuses this while another desktop has the screen: administrator prompts, the lock screen
             let readable = GetCursorInfo(&mut info) != 0;
             let at = info.ptScreenPos;
             if std::mem::replace(&mut was_at, (at.x, at.y)) != (at.x, at.y) {
@@ -382,7 +383,7 @@ unsafe fn run() {
             let shape = shape.filter(|_| is(settings::ON) && readable && showing && place == Place::Desktop && !asked);
             // recorders draw Windows' own cursor even while it is hidden, so while we draw it wears something else
             // and so it does over Windows' own menus, where we cannot draw
-            let stand_in = place == Place::Above && is(settings::ON) && !asked;
+            let stand_in = readable && place == Place::Above && is(settings::ON) && !asked;
             // not while sharing: the menu would stay in the picture afterwards
             let menu_bend = stand_in && bend_wanted && !still;
             let costume = (still || stand_in).then(|| (material, get(settings::SIZE), scale.to_bits(), dark, menu_bend));
@@ -395,9 +396,10 @@ unsafe fn run() {
             } else if shape.is_none()
                 && !stand_in
                 && worn.is_some()
-                && (asked || place != Place::Desktop || known.iter().any(|k| k.0 == info.hCursor))
+                && (asked || !readable || place != Place::Desktop || known.iter().any(|k| k.0 == info.hCursor))
             {
-                // off the desktop we never draw, so there the cursors go back even if this one is not a Windows one
+                // off the desktop we never draw, so there the cursors go back even if this one is not a Windows one.
+                // Administrator prompts share these cursors, and would have none while ours are blank
                 undress();
                 worn = None;
             }
