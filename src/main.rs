@@ -689,7 +689,8 @@ unsafe fn run() {
             let most = overlay::block((near[2] - near[0]).max(near[3] - near[1]) as i32 + 32).min(overlay::most()) - 16;
             let (x0, x1) = overlay::fit((area[0], area[2]), (near[0] + near[2]) as i32 / 2, most);
             let (y0, y1) = overlay::fit((area[1], area[3]), (near[1] + near[3]) as i32 / 2, most);
-            eye.look(x0, y0, x1 - x0 + 16, y1 - y0 + 16, moving);
+            // without glass it only has to tell light from dark
+            eye.look((x0, y0, x1 - x0 + 16, y1 - y0 + 16), moving, if bend { 4 } else { 60 });
 
             // at rest and nothing new: no redraw, just sleep until the mouse moves. The timeout
             // notices the shape changing under a still mouse.
@@ -795,7 +796,7 @@ unsafe fn run() {
 
             if resting {
                 // breathing is slow, so a few pictures a second are plenty
-                MsgWaitForMultipleObjects(0, null(), 0, 45, QS_ALLINPUT);
+                MsgWaitForMultipleObjects(0, null(), 0, 90, QS_ALLINPUT);
             } else {
                 pace.show(begun.elapsed().as_secs_f64());
             }
