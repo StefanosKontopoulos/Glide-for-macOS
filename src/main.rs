@@ -201,7 +201,7 @@ impl Native {
 
     /// Gives the cursor `id` the look it has at rest.
     unsafe fn dress(artist: &mut Artist, shape: usize, id: u32, material: usize, c: f32, dark: bool) {
-        let look = Look { material, scale: c, time: 1.2, behind: None, corner: (0.0, 0.0), shadow: true };
+        let look = Look { material, tint: get(settings::COLOR), scale: c, time: 1.2, behind: None, corner: (0.0, 0.0), shadow: true };
         if let Some((pic, hot)) = portrait(artist, &posing(shape, dark), look, (0, 0), 255) {
             unsafe { wear(icon(pic, Some(hot)), id) };
         }
@@ -490,6 +490,7 @@ unsafe fn run() {
                 }
             }
             let material = if is(settings::CONTRAST) { CONTRAST } else { get(settings::MATERIAL) as usize };
+            let tint = get(settings::COLOR);
             let bend_wanted = material == GLASS && is(settings::BEND);
             let still = is(settings::SHARE);
             // recordings see us, screenshots do not. Nor do recordings when a picture stands in or the glass
@@ -534,7 +535,7 @@ unsafe fn run() {
             }
             // our own ones follow light and dark one by one, see below
             let costume =
-                (still || stand_in || ours).then(|| (material, get(settings::SIZE), scale.to_bits(), dark && !ours, menu_bend, ours));
+                (still || stand_in || ours).then(|| (material, tint, get(settings::SIZE), scale.to_bits(), dark && !ours, menu_bend, ours));
             if (shape.is_some() || stand_in) && worn != Some(costume) {
                 for (_, shape, id) in known {
                     if ours {
@@ -576,7 +577,7 @@ unsafe fn run() {
                     }
                     let on = known.iter().find(|k| k.0 == info.hCursor).map(|k| (k.1, k.2));
                     let c = scale * get(settings::SIZE) as f32 / 100.0;
-                    let scene = fx::Scene { material, tone: dark as u8 as f32, u: scale, c, behind: None, corner: (0.0, 0.0) };
+                    let scene = fx::Scene { material, tint, tone: dark as u8 as f32, u: scale, c, behind: None, corner: (0.0, 0.0) };
                     let bead = (&mut effects, now, now - last);
                     menu_glass.bend = menu_bend;
                     dark = menu_glass.step(&eye, &mut artist, on, at, scene, bead);
@@ -661,6 +662,7 @@ unsafe fn run() {
                 size.to_bits(),
                 scale.to_bits(),
                 material,
+                tint,
                 dark,
                 secs,
                 parts.clone(),
@@ -748,7 +750,7 @@ unsafe fn run() {
             tag.step(&input, dt);
 
             let behind = bend.then_some(&*behind);
-            let scene = |r: &fx::Rect| Scene { material, tone: g.tone.x as f32, u: scale, c, behind, corner: (r.x, r.y) };
+            let scene = |r: &fx::Rect| Scene { material, tint, tone: g.tone.x as f32, u: scale, c, behind, corner: (r.x, r.y) };
             // breathing only moves the cursor itself
             if !resting {
                 match effects.bounds(scale) {
@@ -760,7 +762,7 @@ unsafe fn run() {
                     None => tag_window.hide(),
                 }
             }
-            let look = Look { material, scale: c * (1.0 + swell as f32), time: now as f32, behind, corner: (0.0, 0.0), shadow: true };
+            let look = Look { material, tint, scale: c * (1.0 + swell as f32), time: now as f32, behind, corner: (0.0, 0.0), shadow: true };
             let native_now = on.is_some_and(|id| native.show(&mut artist, &g, look, (at.x, at.y), cursor.opacity, id));
             if native_now {
                 if hidden {
@@ -773,7 +775,7 @@ unsafe fn run() {
                 let room = (g.size.x as f32 * 4.0).ceil() / 4.0 * scale;
                 let px = (SIZE * room).ceil() as i32;
                 let corner = ((g.x.x as f32 - ORIGIN * room).floor(), (g.y.x as f32 - ORIGIN * room).floor());
-                let look = Look { material, scale: c * (1.0 + swell as f32), time: now as f32, behind, corner, shadow: true };
+                let look = Look { material, tint, scale: c * (1.0 + swell as f32), time: now as f32, behind, corner, shadow: true };
                 cursor.paint(corner.0 as i32, corner.1 as i32, px, px, |p| {
                     artist.draw(p, &g, (g.x.x as f32 - corner.0, g.y.x as f32 - corner.1), &look)
                 });
@@ -946,7 +948,15 @@ fn sketch(artist: &mut Artist, shape: usize, material: usize, mut c: f32, dark: 
         let px = hot + (40.0 * c).ceil() as u32;
         let mut pic = Pixmap::new(px, px).unwrap();
         let corner = under.map_or((0.0, 0.0), |(_, at)| ((at.x - hot as i32) as f32, (at.y - hot as i32) as f32));
-        let look = Look { material, scale: c, time: 1.2, behind: under.map(|u| u.0), corner, shadow: !SHADED.load(Relaxed) };
+        let look = Look {
+            material,
+            tint: get(settings::COLOR),
+            scale: c,
+            time: 1.2,
+            behind: under.map(|u| u.0),
+            corner,
+            shadow: !SHADED.load(Relaxed),
+        };
         artist.draw(&mut pic.as_mut(), &g, (hot as f32, hot as f32), &look);
         let drawn = pic.pixels().iter().enumerate().filter(|(_, p)| p.alpha() > 24).map(|(i, _)| (i as u32 % px, i as u32 / px));
         let (x, y, x1, y1) = drawn.fold((hot, hot, hot, hot), |b, (x, y)| (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y)));
@@ -1008,7 +1018,7 @@ unsafe fn menu(hwnd: HWND) {
         let focus = if FOCUS_END.load(Relaxed) == 0 { "Start focus time" } else { "Stop focus time" };
         AppendMenuW(m, 0, FOCUS_ITEM, label(focus, 4, "Ctrl+Alt+F").as_ptr());
         line(m);
-        for (i, name) in [w!("Glass"), w!("Metal"), w!("Ink"), w!("Clay")].into_iter().enumerate() {
+        for (i, name) in [w!("Glass"), w!("Metal"), w!("Ink"), w!("Clay"), w!("Custom")].into_iter().enumerate() {
             AppendMenuW(m, tick(!is(settings::CONTRAST) && get(settings::MATERIAL) as usize == i), MATERIAL + i, name);
         }
         AppendMenuW(m, tick(is(settings::CONTRAST)), CONTRAST_ITEM, w!("High contrast"));
@@ -1122,7 +1132,7 @@ mod tests {
             for n in 0..60 {
                 let (x, y) = (250.0 + n as f32 * 0.1, 250.0 + n as f32 * 0.04);
                 let corner = ((x - ORIGIN * scale).floor(), (y - ORIGIN * scale).floor());
-                let look = Look { material: GLASS, scale, time: 1.0, behind: Some(&screen), corner, shadow: false };
+                let look = Look { material: GLASS, tint: 0, scale, time: 1.0, behind: Some(&screen), corner, shadow: false };
                 let mut pic = Pixmap::new(px as u32, px as u32).unwrap();
                 artist.draw(&mut pic.as_mut(), &g, (x - corner.0, y - corner.1), &look);
                 let mut now = vec![0u8; N * N];
@@ -1151,7 +1161,7 @@ mod tests {
         let parts = [(Some(true), "Muted".to_string()), (None, "Caps".to_string())];
         // 60 rounds passed too, but take half a minute
         for round in 0..10 {
-            let (material, scale) = (round % 5, [1.0, 1.25, 1.5, 2.0f32][any(4) as usize]);
+            let (material, scale) = (round % 6, [1.0, 1.25, 1.5, 2.0f32][any(4) as usize]);
             let feel = feel(any(3) as usize, material, true, any(9) as f64 / 4.0);
             let chosen = [0.5, 1.0, 2.0, 3.0f64][any(4) as usize];
             let (mut g, mut tag, mut effects, mut shake) = (Glide::new(0.0, 0.0), Tag::new(0.0, 0.0), Effects::default(), Shake::default());
@@ -1189,8 +1199,15 @@ mod tests {
                 let focus = Some((0.5, 700));
                 tag.step(&TagInput { x: g.x.x, y: g.y.x, vx, parts: &parts, focus, side: any(2) == 0, up: any(2) == 0, calm: false }, dt);
 
-                let scene =
-                    |r: &fx::Rect| Scene { material, tone: g.tone.x as f32, u: scale, c, behind: Some(&behind), corner: (r.x, r.y) };
+                let scene = |r: &fx::Rect| Scene {
+                    material,
+                    tint: 0x44FF44,
+                    tone: g.tone.x as f32,
+                    u: scale,
+                    c,
+                    behind: Some(&behind),
+                    corner: (r.x, r.y),
+                };
                 let sheet = |w: f32, h: f32| Pixmap::new(w as u32, h as u32).unwrap();
                 if let Some(r) = effects.bounds(scale) {
                     effects.draw(&mut sheet(r.w, r.h).as_mut(), &scene(&r), now);
@@ -1201,7 +1218,7 @@ mod tests {
                 let room = (g.size.x as f32 * 4.0).ceil() / 4.0 * scale;
                 let px = (SIZE * room).ceil();
                 let corner = ((g.x.x as f32 - ORIGIN * room).floor(), (g.y.x as f32 - ORIGIN * room).floor());
-                let look = Look { material, scale: c, time: now as f32, behind: Some(&behind), corner, shadow: true };
+                let look = Look { material, tint: 0, scale: c, time: now as f32, behind: Some(&behind), corner, shadow: true };
                 artist.draw(&mut sheet(px, px).as_mut(), &g, (g.x.x as f32 - corner.0, g.y.x as f32 - corner.1), &look);
                 // the picture of the screen is always a little late
                 let (bx, by) = (g.x.x as i32 - 150, g.y.x as i32 - 150);
@@ -1215,10 +1232,10 @@ mod tests {
     fn the_scroll_bead_fits_beside_a_cursor() {
         let mut artist = Artist::new();
         let at = POINT { x: -500, y: 300 };
-        let mut sheet = Pixmap::new(200 * 5, 200).unwrap();
+        let mut sheet = Pixmap::new(200 * 6, 200).unwrap();
         sheet.fill(tiny_skia::Color::from_rgba8(90, 120, 150, 255));
-        for material in 0..5 {
-            let u = [1.0, 1.25, 1.5, 2.0, 1.0][material];
+        for material in 0..6 {
+            let u = [1.0, 1.25, 1.5, 2.0, 1.5, 1.0][material];
             let (pic, hot, c) = sketch(&mut artist, ARROW, material, u, false, None);
             let mut effects = Effects::default();
             effects.scroll(-120);
@@ -1226,7 +1243,7 @@ mod tests {
                 let beside = (at.x as f64 + (20.0 * c + 13.0 * u) as f64, at.y as f64 + (9.0 * c) as f64);
                 effects.step(n as f64 * 0.016, 0.016, beside);
             }
-            let scene = fx::Scene { material, tone: 0.0, u, c, behind: None, corner: (0.0, 0.0) };
+            let scene = fx::Scene { material, tint: 0x44FF44, tone: 0.0, u, c, behind: None, corner: (0.0, 0.0) };
             let (both, tip) = with_bead(pic.clone(), hot, &effects, at, scene, 0.2);
             assert!(both.width() > pic.width(), "no bead on material {material}");
             // the cursor itself stays exactly where it was, seen from its tip

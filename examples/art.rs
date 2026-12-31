@@ -73,7 +73,12 @@ fn cursor(p: &mut Pixmap, shape: usize, material: usize, at: (f32, f32), scale: 
     g.blend[shape].x = 1.0;
     g.tone.x = 1.0;
     let b = behind(p);
-    Artist::new().draw(&mut p.as_mut(), &g, at, &Look { material, scale, time: 1.2, behind: Some(&b), corner: (0.0, 0.0), shadow: true });
+    Artist::new().draw(
+        &mut p.as_mut(),
+        &g,
+        at,
+        &Look { material, tint: 0, scale, time: 1.2, behind: Some(&b), corner: (0.0, 0.0), shadow: true },
+    );
 }
 
 /// The app icon. Drawn large once, for tiny sizes and for the others, then scaled down.
@@ -245,10 +250,10 @@ fn film() {
                 continue;
             }
             let mut p = back.clone();
-            let scene = Scene { material, tone: g.tone.x as f32, u: scale, c, behind: Some(&b), corner: (0.0, 0.0) };
+            let scene = Scene { material, tint: 0, tone: g.tone.x as f32, u: scale, c, behind: Some(&b), corner: (0.0, 0.0) };
             effects.draw(&mut p.as_mut(), &scene, now);
             tag.draw(&mut p.as_mut(), &scene);
-            let look = Look { material, scale: c, time: now as f32, behind: Some(&b), corner: (0.0, 0.0), shadow: true };
+            let look = Look { material, tint: 0, scale: c, time: now as f32, behind: Some(&b), corner: (0.0, 0.0), shadow: true };
             artist.draw(&mut p.as_mut(), &g, (g.x.x as f32, g.y.x as f32), &look);
             round(&mut p);
             frames.extend_from_slice(p.data());
@@ -334,7 +339,7 @@ fn main() {
             g.tone.x = tone;
             let down = if matches!(shape, ARROW | HAND) { -52.0 } else { 0.0 };
             let at = (side + 90.0 + i as f32 * 140.0 - if shape == ARROW { 30.0 } else { 0.0 }, 130.0 + down);
-            let look = Look { material: CONTRAST, scale: 3.6, time: 1.2, behind: None, corner: (0.0, 0.0), shadow: true };
+            let look = Look { material: CONTRAST, tint: 0, scale: 3.6, time: 1.2, behind: None, corner: (0.0, 0.0), shadow: true };
             Artist::new().draw(&mut p.as_mut(), &g, at, &look);
         }
     }
@@ -359,7 +364,7 @@ fn main() {
     };
     let smooth = feel(1, GLASS, true, 1.0);
     (0..5).for_each(|_| g.step(&far, &smooth, 0.016));
-    let look = Look { material: GLASS, scale: 3.2, time: 1.2, behind: Some(&b), corner: (0.0, 0.0), shadow: true };
+    let look = Look { material: GLASS, tint: 0, scale: 3.2, time: 1.2, behind: Some(&b), corner: (0.0, 0.0), shadow: true };
     Artist::new().draw(&mut p.as_mut(), &g, (215.0, 135.0), &look);
     fx::dot(&mut p.as_mut(), 400.0, 78.0, 13.0);
     cursor(&mut p, TEXT, GLASS, (760.0, 120.0), 3.2);
@@ -367,7 +372,7 @@ fn main() {
     let parts = [(None, "Typing".to_string())];
     let input = TagInput { x: 760.0, y: 120.0, vx: 0.0, parts: &parts, focus: None, side: false, up: false, calm: false };
     (0..200).for_each(|_| tag.step(&input, 0.016));
-    tag.draw(&mut p.as_mut(), &Scene { material: GLASS, tone: 1.0, u: 2.4, c: 2.4, behind: Some(&b), corner: (0.0, 0.0) });
+    tag.draw(&mut p.as_mut(), &Scene { material: GLASS, tint: 0, tone: 1.0, u: 2.4, c: 2.4, behind: Some(&b), corner: (0.0, 0.0) });
     p.save_png("docs/dot.png").unwrap();
 
     // docs/panel.png is a picture of the real windows, the others are drawn above
