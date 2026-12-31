@@ -410,7 +410,7 @@ unsafe fn run() {
         let (mut parts, mut screen) = (vec![], RECT { left: 0, top: 0, right: 0, bottom: 0 });
         let start = Instant::now();
         let (mut last, mut checked) = (0.0, -1.0);
-        let (mut place, mut calm, mut hidden, mut dark) = (Place::Desktop, false, false, false);
+        let (mut calm, mut hidden, mut dark) = (false, false, false);
         let (mut bending, mut waiting, mut tick_until) = (None, None::<f64>, 0.0);
         let (mut dragged, mut scrolled) = ((0.0, 0.0), -1.0);
         let mut seen = None;
@@ -447,7 +447,6 @@ unsafe fn run() {
                     (keyboard, switches) = (layout, now_on);
                     shortcuts(hwnd, layout);
                 }
-                place = place_of(at);
                 calm = animations_off();
                 SHADED.store(cursor_shadow(), Relaxed);
                 // with larger pointers chosen in Windows it might resize ours
@@ -467,6 +466,8 @@ unsafe fn run() {
             // Windows refuses this while another desktop has the screen: administrator prompts, the lock screen
             let readable = GetCursorInfo(&mut info) != 0;
             let at = info.ptScreenPos;
+            // quick enough for every frame, so the cursor is not lost behind a menu of Windows that just opened
+            let place = place_of(at);
             if std::mem::replace(&mut was_at, (at.x, at.y)) != (at.x, at.y) {
                 sense::cursor_moved();
             }
