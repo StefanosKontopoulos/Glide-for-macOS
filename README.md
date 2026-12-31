@@ -103,13 +103,13 @@ On 31 December 2026, 3 of 70 scanners on VirusTotal flagged the 1.2.0 installer:
 
 I believe these are false alarms. Glide is new and not code-signed, and it does things that scanners are careful about: it replaces the Windows cursors, notices mouse and key presses, looks at the screen around the cursor, and can update itself. [Privacy](#privacy) says what it does with each of them.
 
-You do not have to take my word for it. All the code is here, and you can [build it yourself](#build-it-yourself). To check that your download is the real 1.2.0, run this in PowerShell, in the folder you saved it to:
+You do not have to take my word for it. All the code is here, and you can [build it yourself](#build-it-yourself). To check that your download is the real one, run this in PowerShell, in the folder you saved it to:
 
 ```powershell
-Get-FileHash .\Glide_1.2.2_setup.exe
+Get-FileHash .\Glide_*_setup.exe
 ```
 
-It should show `1D2DBD746842240BCC1B5E43895BA2411B1C33D94639B2C88DEC5D18195ACF9B`. Please keep your antivirus on, and download Glide only from this page.
+It should show the same letters and numbers as the `sha256` next to that file on its [release page](https://github.com/fr4gout/glide/releases). Please keep your antivirus on, and download Glide only from this page.
 
 </details>
 
@@ -127,7 +127,7 @@ It shows in recordings and screen sharing, and stays out of screenshots. If you 
 
 In fullscreen games and over cursors made by other apps.
 
-Over the Start menu, snap layouts and other Windows menus, Glide keeps its look but does not glide.
+Over the Start menu, snap layouts, a taskbar that hides itself and other Windows menus, Glide keeps its look but does not glide. Windows keeps those above normal apps like Glide.
 
 </details>
 
