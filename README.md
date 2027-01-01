@@ -127,7 +127,7 @@ It shows in recordings and screen sharing, and stays out of screenshots. If you 
 <summary><b>When do I see my normal cursor?</b></summary>
 <br>
 
-In fullscreen games and over cursors made by other apps.
+In fullscreen games, over cursors made by other apps, and when Windows asks for administrator permission.
 
 Over the Start menu, snap layouts, a taskbar that hides itself and other Windows menus, Glide keeps its look but does not glide. Windows keeps those above normal apps like Glide.
 
