@@ -166,7 +166,7 @@ impl Eye {
         std::thread::spawn(move || unsafe {
             let ours = ours.map(|w| w as HWND);
             MagInitialize();
-            let lens = Vec::from_iter(magnifier(ours, 256));
+            let lens = Vec::from_iter(magnifier(ours, block(0).min(most())));
             _ = ready.send(());
             watch(&theirs, ours, lens)
         });
@@ -213,6 +213,12 @@ impl Eye {
 pub fn most() -> i32 {
     let m = |i| unsafe { GetSystemMetrics(i) };
     m(SM_CXSCREEN).min(m(SM_CYSCREEN)) / 256 * 256
+}
+
+/// How large a magnifier it takes to read `size` pixels. Windows uses 15 to 30 MB for each one and never gives all
+/// of it back, and a small one is no quicker. So there is a single one until a cursor does not fit in it.
+pub fn block(size: i32) -> i32 {
+    ((size + 255) / 256 * 256).max(512)
 }
 
 /// Cuts a span from `lo` to `hi` that is longer than `most` down to `most`, around `mid` where it can.
@@ -360,9 +366,9 @@ unsafe fn look_through(lenses: &mut Vec<Lens>, mut ours: [HWND; 4], (x, y, w, h)
     let m = |i| unsafe { GetSystemMetrics(i) };
     let (left, top, wide, tall) = (m(SM_XVIRTUALSCREEN), m(SM_YVIRTUALSCREEN), m(SM_CXVIRTUALSCREEN), m(SM_CYVIRTUALSCREEN));
     unsafe {
-        let side = (w.max(h) + 255) / 256 * 256;
+        let side = block(w.max(h)).min(most());
         // the app asks for no more than this, so it is only a guard
-        if side > most() {
+        if w.max(h) > side {
             return None;
         }
         if !lenses.iter().any(|l| l.side == side) {
@@ -441,6 +447,11 @@ mod tests {
             assert!(same * 10 > above.px.len() * 9);
             assert_eq!(red(&recorder), (n * n) as usize);
         }
+    }
+
+    #[test]
+    fn only_a_large_cursor_needs_a_larger_magnifier() {
+        assert_eq!([0, 200, 512, 513, 900].map(block), [512, 512, 512, 768, 1024]);
     }
 
     /// A fast mouse across two screens asks for an area wider than the main screen, which once crashed

@@ -300,6 +300,11 @@ impl Tag {
         (self.x, self.y) = (Spring::at(x), Spring::at(y));
     }
 
+    /// How far it still has to go to catch up with the cursor.
+    pub fn behind(&self, x: f64, y: f64) -> (f32, f32) {
+        ((x - self.x.x) as f32, (y - self.y.x) as f32)
+    }
+
     /// Widest the badge will get, in design pixels, for deciding which side it fits on.
     pub fn reach(&self) -> f32 {
         74.0 + self.to[3] as f32

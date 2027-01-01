@@ -615,14 +615,19 @@ unsafe fn run() {
             let (x, y) = ((g.x.x as f32).min(at.x as f32), (g.y.x as f32).min(at.y as f32));
             let (x1, y1) = ((g.x.x as f32).max(at.x as f32), (g.y.x as f32).max(at.y as f32));
             let mut area = [x - 20.0 * c - ahead, y - 20.0 * c - ahead, x1 + 40.0 * c + ahead, y1 + 45.0 * c + ahead];
+            // what the glass needs right now, without the part that is only for what comes next
+            let (gx, gy, edge) = (g.x.x as f32, g.y.x as f32, 24.0 * scale);
+            let mut near = [gx - 20.0 * c - edge, gy - 20.0 * c - edge, gx + 40.0 * c + edge, gy + 45.0 * c + edge];
             if bend && let Some(r) = tag.bounds(scale, c) {
-                area = [area[0].min(r.x), area[1].min(r.y), area[2].max(r.x + r.w), area[3].max(r.y + r.h)];
+                let with = |a: [f32; 4], (x, y): (f32, f32)| [a[0].min(x), a[1].min(y), a[2].max(x + r.w), a[3].max(y + r.h)];
+                let late = tag.behind(g.x.x, g.y.x);
+                (area, near) = (with(area, (r.x, r.y)), with(near, (r.x + late.0, r.y + late.1)));
             }
             let area = area.map(|v| (v / 16.0).floor() as i32 * 16);
-            // no larger than the magnifier can read, around the cursor
-            let most = overlay::most() - 16;
-            let (x0, x1) = overlay::fit((area[0], area[2]), g.x.x as i32, most);
-            let (y0, y1) = overlay::fit((area[1], area[3]), g.y.x as i32, most);
+            // a faster mouse must not ask for a larger magnifier: each one costs a lot of memory
+            let most = overlay::block((near[2] - near[0]).max(near[3] - near[1]) as i32 + 32).min(overlay::most()) - 16;
+            let (x0, x1) = overlay::fit((area[0], area[2]), (near[0] + near[2]) as i32 / 2, most);
+            let (y0, y1) = overlay::fit((area[1], area[3]), (near[1] + near[3]) as i32 / 2, most);
             eye.look(x0, y0, x1 - x0 + 16, y1 - y0 + 16, moving);
 
             // at rest and nothing new: no redraw, just sleep until the mouse moves. The timeout
