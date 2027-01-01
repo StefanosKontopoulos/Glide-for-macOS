@@ -1,0 +1,34 @@
+name: Something is wrong
+description: The cursor, the panel or anything else does not do what it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: A short film or a picture helps a lot. Screen recordings show the cursor, screenshots do not.
+    validations: { required: true }
+  - type: textarea
+    id: how
+    attributes:
+      label: How can we see it too?
+      placeholder: "1. Open Safari  2. Swipe to another desktop  3. …"
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version of Glide
+      description: In the app window under App, at "Look for updates"
+    validations: { required: true }
+  - type: input
+    id: mac
+    attributes:
+      label: Your Mac and macOS
+      placeholder: MacBook Pro M4, macOS 27.3, two screens
+    validations: { required: true }
+  - type: textarea
+    id: settings
+    attributes:
+      label: Your settings
+      description: "Only if it might matter: what is in ~/Library/Application Support/Glide/settings.txt"
+      render: text

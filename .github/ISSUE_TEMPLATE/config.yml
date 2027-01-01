@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Glide for Windows
+    url: https://github.com/fr4gout/glide/issues
+    about: The original has its own place for bugs and ideas.
