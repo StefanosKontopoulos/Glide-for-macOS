@@ -35,7 +35,7 @@ const RUN: *const u16 = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 /// Window size at 100% scaling: the panel plus room for its shadow and its bounce.
 const ROOM: (f32, f32) = (404.0, 480.0);
 /// How long it waits, hidden, before leaving.
-const STAY: Duration = Duration::from_secs(180);
+const STAY: Duration = Duration::from_secs(30);
 
 /// The running cursor's window, or null.
 fn engine() -> HWND {
@@ -364,6 +364,7 @@ fn main() {
     let (mut small, mut big) = (None::<(WebView, Window)>, None::<(WebView, Window)>);
 
     let (mut open, mut focused, mut ready, mut count) = (false, false, false, 0);
+    let mut updating = false;
     let (mut changed, mut looked, mut told) = (Instant::now(), Instant::now(), String::new());
     events.run(move |event, target, flow| {
         let (mut close, mut fresh) = (false, false);
@@ -425,6 +426,7 @@ fn main() {
                 "close" => close = true,
                 "check" | "update" => {
                     let (updater, install) = (mail.clone(), command == "update");
+                    updating |= install;
                     std::thread::spawn(move || {
                         // when an update starts, its installer closes this window
                         let news = if install {
@@ -437,6 +439,11 @@ fn main() {
                         }
                     });
                 }
+                // closed means gone, also from Task Manager. Only an update still on its way finishes first, hidden
+                "win close" if !updating => {
+                    *flow = ControlFlow::Exit;
+                    return;
+                }
                 "quit" => {
                     tell(WM_CLOSE, 0);
                     *flow = ControlFlow::Exit;
@@ -444,6 +451,7 @@ fn main() {
                 }
                 command => {
                     if let Some(news) = command.strip_prefix("news ") {
+                        updating &= news != "failed";
                         // a version number or "failed", nothing that could end the string
                         let news: String = news.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.').collect();
                         for (view, _) in small.iter().chain(&big) {
