@@ -14,7 +14,7 @@ Your normal cursor jumps. Glide flows, with a soft, springy motion,<br>and your 
 
 [Features](#features) · [Install](#install) · [Use](#use) · [Privacy](#privacy) · [Build it yourself](#build-it-yourself) · [Contribute](CONTRIBUTING.md)
 
-<a href="docs/mac-film.mp4"><img src="docs/mac-film.webp" width="100%" alt="The cursor gliding through everything it can do: glass that bends large letters, six materials, every cursor shape, clicks, a tail, a scroll bead, drops, badges, the focus timer, and the panel in the menu bar"></a>
+<a href="docs/mac-film.mp4"><img src="docs/glide-for-macos.webp" width="100%" alt="The cursor gliding through everything it can do: glass that bends large letters, six materials, every cursor shape, clicks, a tail, a scroll bead, drops, badges, the focus timer, and the panel in the menu bar"></a>
 
 <sub><a href="docs/mac-film.mp4">Watch it in full size, at 60 pictures a second</a></sub>
 

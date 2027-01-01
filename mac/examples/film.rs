@@ -6,7 +6,7 @@
 //! The moving picture in the README is made from that. It needs a whole new picture every half second (-kmax), or the blocks
 //! that webp leaves out of a slow fade pile up and show:
 //!   ffmpeg -i out.mp4 -vf fps=30,scale=1280:-1:flags=lanczos frames/%04d.png
-//!   img2webp -loop 0 -kmin 9 -kmax 15 -lossy -q 80 -m 4 -d 33 frames/*.png -o docs/mac-film.webp
+//!   img2webp -loop 0 -kmin 9 -kmax 15 -lossy -q 80 -m 4 -d 33 frames/*.png -o docs/glide-for-macos.webp
 #![allow(dead_code)]
 
 #[path = "../../src/fx.rs"]
