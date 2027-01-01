@@ -1,19 +1,19 @@
 <div align="center">
 
-<p><img src="docs/hero.png" width="100%" alt="Glide. A liquid glass mouse cursor for Windows that glides."></p>
+<p><img src="hero.png" width="100%" alt="Glide. A liquid glass mouse cursor for Windows that glides."></p>
 
 [![Latest version](https://img.shields.io/github/v/release/fr4gout/glide?style=flat-square&label=version&labelColor=1b1f28&color=56617a)](https://github.com/fr4gout/glide/releases/latest)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-56617a?style=flat-square&labelColor=1b1f28)
 ![Made with Rust](https://img.shields.io/badge/made%20with-Rust-56617a?style=flat-square&labelColor=1b1f28)
-[![MIT licence](https://img.shields.io/badge/licence-MIT-56617a?style=flat-square&labelColor=1b1f28)](LICENSE)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-56617a?style=flat-square&labelColor=1b1f28)](../LICENSE)
 
 Your normal cursor jumps. Glide flows, with a soft, springy motion,<br>and your clicks still land exactly where you point.
 
-<a href="https://github.com/fr4gout/glide/releases/latest"><img src="docs/download.png" width="220" alt="Download Glide"></a>
+<a href="https://github.com/fr4gout/glide/releases/latest"><img src="download.png" width="220" alt="Download Glide"></a>
 
 [Features](#features) · [Install](#install) · [Shortcuts](#shortcuts) · [Privacy](#privacy) · [Build it yourself](#build-it-yourself)
 
-<img src="docs/glide.webp" width="100%" alt="The cursor gliding around, changing shape and material, with a focus timer and badges">
+<img src="glide.webp" width="100%" alt="The cursor gliding around, changing shape and material, with a focus timer and badges">
 
 </div>
 
@@ -23,23 +23,23 @@ Your normal cursor jumps. Glide flows, with a soft, springy motion,<br>and your 
 
 Glass bends what is behind it. Badges, click effects and the focus timer always match the material you pick. **Custom** is clay in any colour you like: pick one, or type its code.
 
-<img src="docs/cards.png" width="100%" alt="The cursor in glass, metal, ink and clay">
+<img src="cards.png" width="100%" alt="The cursor in glass, metal, ink and clay">
 
 ### Every cursor glides
 
 Not only the arrow. The hand, text, loading, zoom, grab, move, resize and scroll cursors are all redrawn.
 
-<img src="docs/cursors.png" width="100%" alt="Arrow, hand, text, loading, done, zoom in and out, open and grabbing hand, move, resize, not allowed, crosshair, help and up arrow in glass">
+<img src="cursors.png" width="100%" alt="Arrow, hand, text, loading, done, zoom in and out, open and grabbing hand, move, resize, not allowed, crosshair, help and up arrow in glass">
 
 ### Easy to see
 
 **High contrast** is a black and white cursor with a thick edge that shows on anything. It turns around by itself over dark things.
 
-<img src="docs/contrast.png" width="100%" alt="High contrast cursors on something light and something dark">
+<img src="contrast.png" width="100%" alt="High contrast cursors on something light and something dark">
 
 **Real mouse position** puts a small dot on the exact spot while the cursor catches up. **Badges** tell you things right beside it.
 
-<img src="docs/dot.png" width="100%" alt="A dot ahead of the glass cursor, and the Typing badge beside the text cursor">
+<img src="dot.png" width="100%" alt="A dot ahead of the glass cursor, and the Typing badge beside the text cursor">
 
 ### And the small things
 
@@ -60,7 +60,7 @@ Not only the arrow. The hand, text, loading, zoom, grab, move, resize and scroll
 
 One window with every option, and a small panel near the clock. Both follow Windows, or the look you choose.
 
-<img src="docs/panel.png" width="100%" alt="The app window in dark and light, and the small panel near the clock">
+<img src="panel.png" width="100%" alt="The app window in dark and light, and the small panel near the clock">
 
 ## Install
 
@@ -189,7 +189,7 @@ The installer appears in `release/`. For the programs alone, Visual Studio's bui
 
 <div align="center">
 
-[Report a problem](https://github.com/fr4gout/glide/issues) · [All releases](https://github.com/fr4gout/glide/releases) · [MIT licence](LICENSE)
+[Report a problem](https://github.com/fr4gout/glide/issues) · [All releases](https://github.com/fr4gout/glide/releases) · [MIT licence](../LICENSE)
 
 <sub>The font is Onest, under the SIL Open Font License.</sub>
 
