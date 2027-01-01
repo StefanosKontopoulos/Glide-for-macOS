@@ -27,7 +27,7 @@ Glass bends what is behind it. Badges, click effects and the focus timer always 
 
 ### Every cursor glides
 
-Not only the arrow. The hand, text, loading, zoom, grab, move and resize cursors are all redrawn.
+Not only the arrow. The hand, text, loading, zoom, grab, move, resize and scroll cursors are all redrawn.
 
 <img src="docs/cursors.png" width="100%" alt="Arrow, hand, text, loading, done, zoom in and out, open and grabbing hand, move, resize, not allowed, crosshair, help and up arrow in glass">
 
@@ -51,6 +51,7 @@ Not only the arrow. The hand, text, loading, zoom, grab, move and resize cursors
 | **Badges** | Typing, Caps Lock, copied, keyboard language and your mic, even when you are muted in Discord and other call apps |
 | **Focus timer** | A drop of water next to the cursor that slowly empties |
 | **Scroll bead** | The cursor stretches and a small bead rolls beside it |
+| **Drops** | Small drops fall off the cursor while it moves. Off at first, turn it on under Motion |
 | **Zoom&nbsp;and&nbsp;grab** | A magnifier over pictures you can zoom, and a hand over maps you can drag, in Chrome and Edge |
 | **Shake to find** | Lost the cursor? Shake the mouse |
 | **Calm** | It breathes when it rests, and fades away while a video plays |
