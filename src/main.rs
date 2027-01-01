@@ -273,6 +273,18 @@ fn main() {
     }
 }
 
+/// Raw mouse input wakes us from sleep; the position itself is read each frame. A finger resting on a touchpad is input
+/// too, but the mouse says nothing, and that passed for typing. So pens (2), touch screens (4) and touchpads (5) are
+/// heard as well. Listening to the keyboard would tell it just as well, but that is what spies do, and nobody
+/// should have to wonder. False when Windows refused one of them.
+// ponytail: a palm on the touchpad hides the Typing badge; reading which touches are palms would bring it back
+fn hear_hands(hwnd: HWND) -> bool {
+    [(1, 2), (0x0D, 2), (0x0D, 4), (0x0D, 5)].map(|(page, usage)| {
+        let device = RAWINPUTDEVICE { usUsagePage: page, usUsage: usage, dwFlags: RIDEV_INPUTSINK, hwndTarget: hwnd };
+        unsafe { RegisterRawInputDevices(&device, 1, size_of::<RAWINPUTDEVICE>() as u32) != 0 }
+    }) == [true; 4]
+}
+
 fn sorry() {
     let text = w!("Glide could not start safely, so your normal cursor was left alone.");
     unsafe { MessageBoxW(null_mut(), text, w!("Glide"), MB_ICONWARNING) };
@@ -365,9 +377,7 @@ unsafe fn run() {
         if hwnd.is_null() {
             return;
         }
-        // raw mouse input wakes us from sleep; the position itself is read each frame
-        let mouse = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: RIDEV_INPUTSINK, hwndTarget: hwnd };
-        RegisterRawInputDevices(&mouse, 1, size_of::<RAWINPUTDEVICE>() as u32);
+        hear_hands(hwnd);
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Relaxed);
         let mut artist = Artist::new();
         ICON.store(tray_icon() as isize, Relaxed);
@@ -1100,12 +1110,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 _ => set(settings::ON, !is(settings::ON) as u32),
             },
             WM_INPUT => {
-                sense::mouse_spoke();
+                sense::mouse_spoke(); // or a finger or a pen
                 let mut raw: RAWINPUT = std::mem::zeroed();
                 let mut size = size_of::<RAWINPUT>() as u32;
                 let n = GetRawInputData(lp as _, RID_INPUT, &mut raw as *mut _ as _, &mut size, size_of::<RAWINPUTHEADER>() as u32);
                 let button = raw.data.mouse.Anonymous.Anonymous;
-                if n != u32::MAX && button.usButtonFlags as u32 & RI_MOUSE_WHEEL != 0 {
+                if n != u32::MAX && raw.header.dwType == RIM_TYPEMOUSE && button.usButtonFlags as u32 & RI_MOUSE_WHEEL != 0 {
                     WHEEL.fetch_add(button.usButtonData as i16 as i32, Relaxed);
                 }
                 return DefWindowProcW(hwnd, msg, wp, lp); // it frees the input
@@ -1259,6 +1269,12 @@ mod tests {
                 behind = Behind { x: bx, y: by, w: 300, h: 300, px: vec![0x808080; 300 * 300] };
             }
         }
+    }
+
+    #[test]
+    fn windows_lets_us_hear_the_mouse_and_touch() {
+        let window = unsafe { Overlay::new(w!("Static"), null(), null_mut()) };
+        assert!(hear_hands(window.hwnd));
     }
 
     /// Over Windows' own menus. Writes target/bead.png to look at.

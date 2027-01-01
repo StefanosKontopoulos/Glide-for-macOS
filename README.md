@@ -94,6 +94,7 @@ Nothing about you leaves your PC.
 
 - **Microphone:** Glide never listens to it. While an app uses it, Glide looks for that app's mute button, the way screen readers do, and reads only whether it is on. You can turn this off under Badges.
 - **Keyboard:** the typing badge only knows that keys are being pressed, not which ones. Glide never reads what you copy.
+- **Touchpads, touch screens and pens:** Glide only notices that one is in use, so that a resting finger does not pass for typing.
 - **Screen:** the glass looks at the screen around the cursor only to draw itself. Nothing is saved.
 - **Internet:** once a day, and when you open the panel, Glide asks GitHub if there is a newer version. Only signed updates are accepted. You can turn this off under App.
 

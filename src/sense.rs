@@ -14,13 +14,13 @@ use windows_sys::Win32::System::SystemInformation::GetTickCount;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-/// When the mouse last did something, in milliseconds since Windows started.
+/// When the mouse, a finger or a pen last did something, in milliseconds since Windows started.
 static MOUSE: AtomicU32 = AtomicU32::new(0);
 /// The cursor moves but the mouse is silent: Windows tells us nothing over programs that run as administrator, such
 /// as Task Manager. Then the mouse and the keys cannot be told apart. The next thing the mouse says clears it.
 static DEAF: AtomicBool = AtomicBool::new(false);
 
-/// The mouse itself reported something.
+/// The mouse itself reported something, or a touchpad, touch screen or pen.
 pub fn mouse_spoke() {
     MOUSE.store(unsafe { GetTickCount() }, Relaxed);
     DEAF.store(false, Relaxed);
@@ -55,7 +55,6 @@ impl Hands {
     }
 
     /// The last input did not come from the mouse. A mouse on the move is heard about a little late, hence the 50.
-    // ponytail: two-finger scrolling on some touchpads may pass for typing; ask for a text caret if that bothers anyone
     fn keys(&self) -> bool {
         !self.deaf && self.input.wrapping_sub(self.mouse) as i32 > 50
     }
