@@ -67,6 +67,9 @@ const FAT: &str = "-3.6 -3.6 L -3.6 -9.4 Q -3.6 -11.4 -1.6 -11.4 L 1.6 -11.4 Q 3
 const SPLIT: &str = "M -15 0 L -10 -5 Q -8.2 -6.4 -8.2 -4.2 L -8.2 -1.9 L -3.4 -1.9 L -3.4 -9.6 Q -3.4 -12 -1 -12 L 1 -12 Q 3.4 -12 3.4 -9.6 L 3.4 -1.9 L 8.2 -1.9 L 8.2 -4.2 Q 8.2 -6.4 10 -5 L 15 0 L 10 5 Q 8.2 6.4 8.2 4.2 L 8.2 1.9 L 3.4 1.9 L 3.4 9.6 Q 3.4 12 1 12 L -1 12 Q -3.4 12 -3.4 9.6 L -3.4 1.9 L -8.2 1.9 L -8.2 4.2 Q -8.2 6.4 -10 5 L -15 0";
 const RESIZE: &str = "M -13 0 L -7.4 -5.6 Q -5.5 -7 -5.5 -4.6 L -5.5 -2 L 5.5 -2 L 5.5 -4.6 Q 5.5 -7 7.4 -5.6 L 13 0 L 7.4 5.6 Q 5.5 7 5.5 4.6 L 5.5 2 L -5.5 2 L -5.5 4.6 Q -5.5 7 -7.4 5.6 L -13 0";
 
+/// The small arrow beside the alias cursor.
+const SHORTCUT: [(f32, f32); 5] = [(16.0, 6.5), (22.5, 0.0), (17.6, 0.0), (22.5, 0.0), (22.5, 4.9)];
+
 /// Loader character for each material: length, how much it breathes, thickness, speed.
 const FLOW: [(f32, f32, f32, f32); 5] =
     [(1.5, 3.3, 4.3, 1.0), (3.0, 0.5, 3.6, 1.25), (1.8, 3.4, 4.9, 1.1), (1.3, 1.3, 5.6, 0.7), (2.4, 1.2, 4.4, 1.0)];
@@ -497,10 +500,9 @@ impl Artist {
                 out.stroke_path(&path, &solid(color), &stroke, Transform::identity(), None);
             }
         };
-        let shortcut = [(16.0, 6.5), (22.5, 0.0), (17.6, 0.0), (22.5, 0.0), (22.5, 4.9)];
-        draw(&shortcut, 5.0, alias, halo);
+        draw(&SHORTCUT, 5.0, alias, halo);
         let mut line = |points: &[(f32, f32)], width: f32, alpha: f32| draw(points, width, alpha, color);
-        line(&shortcut, 2.0, alias);
+        line(&SHORTCUT, 2.0, alias);
         line(&[(0.0, -8.0), (0.0, 8.0)], 1.5, column);
         line(&[(-8.0, 0.0), (8.0, 0.0)], 1.5, row);
         let ring: Vec<_> = (0..=48).map(|i| (i as f32 / 48.0 * std::f32::consts::TAU).sin_cos()).map(|(s, c)| (c * 7.6, s * 7.6)).collect();
@@ -524,7 +526,10 @@ impl Artist {
     pub fn reach(&mut self, g: &Glide, look: &Look) -> [i32; 4] {
         self.flow(g, look);
         let edge = self.edge(g, (0.0, 0.0), look.scale);
-        let far = edge.iter().fold([0.0f32; 4], |b, p| [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)]);
+        // the only sign that lies beside the outline
+        let sign = SHORTCUT.map(Self::place(g, (0.0, 0.0), look.scale));
+        let sign = sign.iter().filter(|_| g.blend[ALIAS].x > 0.0);
+        let far = edge.iter().chain(sign).fold([0.0f32; 4], |b, p| [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)]);
         // the lines around the outline, and below it the shadow
         let (line, drop) = (3.4 * look.scale + 2.0, if look.shadow { 4.6 * look.scale + 2.0 } else { 0.0 });
         [(far[0] - line).floor(), (far[1] - line).floor(), (far[2] + line.max(drop)).ceil(), (far[3] + line.max(drop)).ceil()]
