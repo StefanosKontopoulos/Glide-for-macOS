@@ -187,7 +187,8 @@ impl Eye {
 
     fn ask(&self, want: Want) {
         let was = std::mem::replace(&mut *self.0.want.lock().unwrap(), want);
-        if want.moving && !was.moving || !was.on {
+        // a new area is read at once. The glass cannot wait for it, light and dark can
+        if want.moving && (!was.moving || want.pause < 60 && want.area != was.area) || !was.on {
             unsafe { SetEvent(self.0.asked as HANDLE) };
         }
     }
@@ -424,6 +425,7 @@ mod tests {
             assert_ne!(MagInitialize(), 0); // like the app: after the eye, never before
             looking_around_wildly_is_safe(&eye);
             wider_than_the_screen_is_safe(&eye);
+            a_new_area_is_read_at_once(&eye);
             assert_ne!(MagShowSystemCursor(0), 0);
             assert_ne!(MagShowSystemCursor(1), 0);
             let (x, y, n) = (300, 300, 200);
@@ -480,6 +482,26 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(eye.clean());
+    }
+
+    /// However long it would wait otherwise, or the glass shows the place the cursor came from.
+    fn a_new_area_is_read_at_once(eye: &Eye) {
+        let mut took: Vec<u128> = (0..15)
+            .map(|n| {
+                let x = 200 + n * 16;
+                // long enough for it to have read the last one and gone to sleep
+                std::thread::sleep(Duration::from_millis(40));
+                let start = Instant::now();
+                eye.look((x, 200, 200, 200), true, 59);
+                while eye.latest().x != x && start.elapsed() < Duration::from_secs(1) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                start.elapsed().as_millis()
+            })
+            .collect();
+        took.sort();
+        println!("a new area is there after {} ms, at worst {}", took[7], took[14]);
+        assert!(took[7] < 16, "{took:?}");
     }
 
     #[test]
