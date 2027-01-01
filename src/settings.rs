@@ -38,7 +38,7 @@ pub const KEYS: [(&str, u32, u32, u32); 32] = [
     ("key_focus", 1, 0, 1),
     ("key_mic", 1, 0, 1),
     ("instant", 0, 0, 1),
-    ("color", 0x44FF44, 0, 0xFFFFFF),
+    ("color", 0xC1DCC1, 0, 0xFFFFFF),
 ];
 pub const ON: usize = 0;
 pub const FEEL: usize = 1;

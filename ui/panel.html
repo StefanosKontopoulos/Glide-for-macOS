@@ -52,10 +52,25 @@ input[type=checkbox]:checked::after{transform:translateX(18px);background:var(--
 .icon svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
 .color{display:flex;align-items:center;gap:8px}
-.color input{height:34px;border:0;border-radius:11px;background:var(--s);box-shadow:inset 0 0 0 1px var(--line)}
-.color [type=text]{width:92px;padding:0 12px;font-weight:600;text-transform:uppercase;user-select:text}
-.color [type=color]{width:44px;padding:4px;cursor:pointer}
-.color ::-webkit-color-swatch-wrapper{padding:0}.color ::-webkit-color-swatch{border:0;border-radius:7px}
+.color>*{height:34px;border:0;border-radius:11px;background:var(--s);box-shadow:inset 0 0 0 1px var(--line)}
+.color input{width:92px;padding:0 12px;font-weight:600;text-transform:uppercase;user-select:text}
+.color button{width:44px;padding:4px}
+.color button::before{content:"";display:block;height:100%;border-radius:7px;background:var(--c);box-shadow:inset 0 0 0 1px #ffffff2e;transition:transform .5s var(--spring)}
+.color button:active::before{transform:scale(.86)}
+
+/* picking a colour: how strong and how light, which colour, and some to start from */
+.pick{position:fixed;inset:auto;position-area:bottom span-left;position-try-fallbacks:flip-block;margin:8px 0;width:268px;padding:14px;border:0;border-radius:22px;color:var(--ink);background:var(--bg);box-shadow:0 18px 44px var(--far),inset 0 0 0 1px var(--line),inset 0 1px 0 var(--rim);transform-origin:100% 0;transition:transform .5s var(--spring),opacity .16s,display .16s allow-discrete,overlay .16s allow-discrete;opacity:0;transform:scale(.9) translateY(-8px)}
+.pick:popover-open{display:grid;gap:12px;opacity:1;transform:none}
+@starting-style{.pick:popover-open{opacity:0;transform:scale(.9) translateY(-8px)}}
+.shade{position:relative;height:116px;border-radius:14px;cursor:crosshair;touch-action:none;background:linear-gradient(#0000,#000),linear-gradient(90deg,#fff,#fff0),hsl(var(--h) 100% 50%);box-shadow:inset 0 0 0 1px #ffffff24}
+.shade i{position:absolute;left:calc(var(--sat)*100%);top:calc((1 - var(--val))*100%);width:22px;height:22px;margin:-11px;border-radius:11px;background:var(--c);border:3px solid #fff;box-shadow:0 2px 8px #0000008c;pointer-events:none}
+.hue{appearance:none;width:100%;height:18px;margin:0;border-radius:9px;cursor:pointer;background:linear-gradient(90deg,red 9px,#ff0,#0f0,#0ff,#00f,#f0f,red calc(100% - 9px));box-shadow:inset 0 0 0 1px #ffffff24}
+.hue::-webkit-slider-thumb{appearance:none;width:22px;height:22px;border-radius:11px;background:hsl(var(--h) 100% 50%);border:3px solid #fff;box-shadow:0 2px 8px #0000008c}
+.dots{display:flex;justify-content:space-between;align-items:center}
+.dots button{width:24px;height:24px;border-radius:12px;background:var(--dot);box-shadow:inset 0 0 0 1px #ffffff38;transition:transform .5s var(--spring)}
+.dots button:hover{transform:scale(1.14)}.dots button:active{transform:scale(.86)}
+.dots [aria-pressed=true]{outline:2px solid var(--ink);outline-offset:2px}
+.dots .icon{background:var(--s);box-shadow:inset 0 0 0 1px var(--line)}.dots .icon svg{width:14px;height:14px}
 
 /* the big window */
 .win{position:fixed;left:0;top:0;width:980px;height:640px;border-radius:26px;overflow:hidden;background:var(--bg);box-shadow:0 30px 70px var(--far),0 0 0 1px var(--line),inset 0 1px 0 var(--rim);display:grid;grid-template:52px 1fr/minmax(0,1fr) minmax(0,1.12fr);will-change:transform;transition:opacity .25s}
@@ -132,10 +147,11 @@ input[type=checkbox]:checked::after{transform:translateX(18px);background:var(--
   <div class="hero" id="hero"></div><p id="hint">Move in here to try your cursor</p>
  </section>
  <section class="side dim"><div class="s seg" id="tabs" data-pick="tab" role="group" aria-label="Pages"></div><div class="s new" role="status" hidden><span></span><button class="pill">Update</button></div><div class="pages" id="pages">
+  <div class="pick" id="pick" popover role="dialog" aria-label="Pick a colour"><div class="shade" id="shade" tabindex="0" role="slider" aria-label="Strength and light, with the arrow keys" aria-valuemin="0" aria-valuemax="100"><i></i></div><input class="hue" id="hue" type="range" min="0" max="359" aria-label="Colour"><div class="dots" id="dots"><button class="icon" id="drop" aria-label="Pick from the screen" title="Pick from the screen"><svg viewBox="0 0 24 24"><path d="m13 7 4 4M4 20l1-4 9.5-9.5 3 3L8 19l-4 1Zm11-14 1.8-1.8a2.1 2.1 0 0 1 3 3L18 9"/></svg></button></div></div>
   <div class="page">
    <div class="s seg mats" data-pick="material" role="group" aria-label="Material"></div>
    <label class="s slide" data-slide="size"><b>Size</b><output></output><input type="range" min="50" max="300" step="5" aria-label="Size"></label>
-   <div class="s rows"><label class="row"><span>High contrast<small>Black and white, easy to see on anything</small></span><input type="checkbox" data-key="contrast"></label><div class="row" id="colorRow"><span>Colour<small>Type a code like #44FF44, or pick one</small></span><span class="color"><input type="text" id="hex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Colour code"><input type="color" id="color" aria-label="Pick a colour"></span></div><label class="row" id="bendRow"><span>Bend what is behind<small>Real glass, uses a little more power</small></span><input type="checkbox" data-key="bend"></label><label class="row"><span>Breathe when still<small>A slow, tiny swell while the mouse rests</small></span><input type="checkbox" data-key="breathe"></label><label class="row"><span>Fade during videos<small>Comes back as soon as you move</small></span><input type="checkbox" data-key="video"></label></div>
+   <div class="s rows"><label class="row"><span>High contrast<small>Black and white, easy to see on anything</small></span><input type="checkbox" data-key="contrast"></label><div class="row" id="colorRow"><span>Colour<small>Type a code like #C1DCC1, or pick one</small></span><span class="color"><input type="text" id="hex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Colour code"><button id="color" popovertarget="pick" aria-label="Pick a colour"></button></span></div><label class="row" id="bendRow"><span>Bend what is behind<small>Real glass, uses a little more power</small></span><input type="checkbox" data-key="bend"></label><label class="row"><span>Breathe when still<small>A slow, tiny swell while the mouse rests</small></span><input type="checkbox" data-key="breathe"></label><label class="row"><span>Fade during videos<small>Comes back as soon as you move</small></span><input type="checkbox" data-key="video"></label></div>
   </div>
   <div class="page">
    <div class="s seg" data-pick="feel" role="group" aria-label="Feel"></div>
@@ -171,7 +187,7 @@ const BIG=location.pathname==='/window',$=i=>document.getElementById(i);
 (BIG?$('panel'):$('win')).remove();
 const all=(q,r=document)=>[...r.querySelectorAll(q)],P=$('panel'),say=(id,t)=>{const e=$(id);if(e&&e.textContent!==t)e.textContent=t};
 const send=m=>window.ipc?.postMessage(m);
-const st={running:1,startup:0,left:0,on:1,feel:1,material:0,size:100,stretch:1,tail:1,clicks:1,shake:1,sound:0,mic:1,caps:1,lang:1,copied:1,focus:25,bend:1,scroll:1,updates:1,share:0,strength:100,breathe:1,video:1,look:0,typing:1,contrast:0,dot:0,keys:1,key_glide:1,key_size:1,key_focus:1,key_mic:1,instant:0,color:0x44ff44,dark:+(document.documentElement.dataset.theme==='dark'),tab:0,version:''};
+const st={running:1,startup:0,left:0,on:1,feel:1,material:0,size:100,stretch:1,tail:1,clicks:1,shake:1,sound:0,mic:1,caps:1,lang:1,copied:1,focus:25,bend:1,scroll:1,updates:1,share:0,strength:100,breathe:1,video:1,look:0,typing:1,contrast:0,dot:0,keys:1,key_glide:1,key_size:1,key_focus:1,key_mic:1,instant:0,color:0xc1dcc1,dark:+(document.documentElement.dataset.theme==='dark'),tab:0,version:''};
 const NAMES={material:['Glass','Metal','Ink','Clay','Custom'],feel:['Crisp','Smooth','Liquid'],mic:['Off','Muted','Always'],look:['Windows','Light','Dark'],share:['Screen','One window'],tab:['Cursor','Motion','Badges','App']};
 /* custom clay is drawn here, in the shades that shape.rs mixes, so it follows the colour at once */
 const code=c=>'#'+c.toString(16).padStart(6,'0');
@@ -179,6 +195,11 @@ const clay=c=>{const v=[c>>16,c>>8&255,c&255],m=(to,t)=>`rgb(${v.map(x=>Math.rou
  return 'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8.56 -6.38 46.65 46.65"><defs><linearGradient id="b" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="23.2" y2="28.8"><stop stop-color="${m(255,.65)}"/><stop offset=".5" stop-color="${m(0,0)}"/><stop offset="1" stop-color="${m(0,.2)}"/></linearGradient><radialGradient id="g" gradientUnits="userSpaceOnUse" cx="5.4" cy="6.2" r="8.9"><stop stop-color="#fff" stop-opacity=".4"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><clipPath id="c"><path d="${d}"/></clipPath></defs>${[[1.5,.12],[3,.09],[4.5,.05]].map(([y,a])=>`<path transform="translate(${y*.45} ${y*.9})" opacity="${a}" d="${d}"/>`).join('')}<path fill="url(#b)" d="${d}"/><path clip-path="url(#c)" fill="none" stroke="${m(0,.5)}" stroke-opacity=".12" stroke-width="5.4" d="${d}"/><path fill="url(#g)" stroke="${deep?m(255,.65):m(0,.55)}" stroke-width=".9" stroke-linejoin="round" d="${d}"/></svg>`)};
 const picture=n=>n==='Custom'?`<img class="custom" src="${clay(st.color)}" alt="">`:`<img src="/big-${n.toLowerCase()}.png" alt="">`;
 let painted=st.color;
+/* the picker thinks in hue, strength and light. They are kept, because grey and black forget their hue */
+let hsv=[0,0,0];
+const rgb=([h,s,v])=>[5,3,1].reduce((c,n)=>{const k=(n+h/60)%6;return c<<8|Math.round(255*(v-v*s*Math.max(0,Math.min(k,4-k,1))))},0);
+const split=c=>{const [r,g,b]=[c>>16,c>>8&255,c&255].map(x=>x/255),v=Math.max(r,g,b),d=v-Math.min(r,g,b);return[d?60*(v===r?(g-b)/d+6:v===g?(b-r)/d+2:(r-g)/d+4)%360:hsv[0],v?d/v:hsv[1],v]};
+const tint=(...to)=>{hsv=to;put('color',rgb(to))};
 const BADGES=['mic','typing','caps','lang','copied'],used={},later={};
 let end=0;
 const put=(k,v)=>{st[k]=v;used[k]=performance.now();if(k==='look'&&v){st.dark=+(v===2);used.dark=used.look}
@@ -191,7 +212,16 @@ all('[data-send]').forEach(e=>e.onclick=()=>send(e.dataset.send));
 all('[data-focus]').forEach(e=>e.onclick=()=>{used.left=performance.now();st.left=end?0:st.focus*6e4;aim();send('focus '+st.left/1000);sync()});
 all('[data-step]').forEach(e=>e.onclick=()=>put('focus',Math.min(180,Math.max(5,Math.round(st.focus/5)*5+ +e.dataset.step))));
 if(BIG){const h=$('hex'),read=short=>{let t=h.value.trim().replace(/^#/,'');if(short&&/^[0-9a-f]{3}$/i.test(t))t=t.replace(/./g,'$&$&');if(/^[0-9a-f]{6}$/i.test(t))put('color',parseInt(t,16))};
- $('color').oninput=e=>put('color',parseInt(e.target.value.slice(1),16));h.oninput=()=>read(false);h.onchange=()=>{read(true);h.value=code(st.color)};h.onkeydown=e=>{if(e.key==='Enter')h.blur()}}
+ h.oninput=()=>read(false);h.onchange=()=>{read(true);h.value=code(st.color)};h.onkeydown=e=>{if(e.key==='Enter')h.blur()};
+ const S=$('shade'),pull=e=>{const b=S.getBoundingClientRect(),f=x=>Math.min(1,Math.max(0,x));tint(hsv[0],f((e.clientX-b.left)/b.width),1-f((e.clientY-b.top)/b.height))};
+ S.onpointerdown=e=>{if(e.button===0){S.setPointerCapture(e.pointerId);pull(e)}};
+ S.onpointermove=e=>{if(S.hasPointerCapture(e.pointerId))pull(e)};
+ S.onkeydown=e=>{const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[e.key];if(d){e.preventDefault();tint(hsv[0],...d.map((x,i)=>Math.min(1,Math.max(0,hsv[i+1]+x*(e.shiftKey?.1:.02)))))}};
+ $('hue').oninput=e=>tint(+e.target.value,hsv[1],hsv[2]);
+ $('dots').insertAdjacentHTML('afterbegin',[['Sage',0xc1dcc1],['Sky',0x8fc1ff],['Violet',0xb49cff],['Pink',0xff9fc6],['Red',0xff5a52],['Amber',0xffbe5c],['Graphite',0x30343d]].map(([n,c])=>`<button data-dot="${c}" style="--dot:${code(c)}" aria-label="${n}" title="${n}"></button>`).join(''));
+ all('[data-dot]').forEach(b=>b.onclick=()=>put('color',+b.dataset.dot));
+ $('drop').hidden=!window.EyeDropper;$('drop').onclick=()=>new EyeDropper().open().then(r=>put('color',parseInt(r.sRGBHex.slice(1),16)),()=>{});
+ const close=()=>$('pick').hidePopover();all('.page').forEach(p=>p.onscroll=close);addEventListener('resize',close)}
 if($('badges'))$('badges').onclick=()=>{const v=+!BADGES.some(k=>st[k]);BADGES.forEach(k=>put(k,v))};
 
 /* updates: the app sends the number of a newer version, or "failed" */
@@ -210,7 +240,8 @@ const sync=()=>{document.documentElement.dataset.theme=st.dark?'dark':'light';
  all('[data-key]').forEach(e=>{const k=e.dataset.key;e.checked=k==='on'?!!(st.on&&st.running):!!st[k]});
  (P||$('win')).classList.toggle('off',!(st.on&&st.running));
  if(painted!==st.color){painted=st.color;all('.custom').forEach(i=>i.src=clay(painted))}
- if(BIG){const c=code(st.color);$('colorRow').hidden=st.material!==4||!!st.contrast;if($('color').value!==c)$('color').value=c;if(document.activeElement!==$('hex'))$('hex').value=c;
+ if(BIG){const c=code(st.color);$('colorRow').hidden=st.material!==4||!!st.contrast;if(rgb(hsv)!==st.color)hsv=split(st.color);
+  const [h,s,v]=hsv,R=$('colorRow').style,K=$('pick'),name=`${Math.round(s*100)}% strong, ${Math.round(v*100)}% light`;R.setProperty('--c',c);Object.entries({'--c':c,'--h':h,'--sat':s,'--val':v}).forEach(([k,x])=>K.style.setProperty(k,x));$('hue').value=h;$('shade').setAttribute('aria-valuetext',name);$('shade').setAttribute('aria-valuenow',Math.round(s*100));all('[data-dot]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.dot===st.color));if($('colorRow').hidden&&K.matches(':popover-open'))K.hidePopover();if(document.activeElement!==$('hex'))$('hex').value=c;
   all('img',$('hero')).forEach((x,i)=>x.classList.toggle('on',i===(st.contrast?NAMES.material.length:st.material)));all('.page').forEach((x,i)=>x.classList.toggle('on',i===st.tab));$('bendRow').hidden=st.material!==0||!!st.contrast;all('[data-key^=key_]').forEach(e=>e.closest('.row').hidden=!st.keys);
   say('shareSay',st.share?'Works in every app, but without the glide':'People see it glide, just like you do');say('micSay',st.mic===2?'Muted, or when you can be heard':'Muted in Windows or in a call');say('minutes',st.focus+' min');say('version','You have '+st.version)}
  else{const n=BADGES.filter(k=>st[k]).length;$('badges').setAttribute('aria-pressed',n>0);$('badges').querySelector('small').textContent=n===BADGES.length?'On':n?n+' of '+BADGES.length+' on':'Off'}
