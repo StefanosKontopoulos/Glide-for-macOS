@@ -299,8 +299,8 @@ const SPOT: f32 = 14.0;
 pub const AROUND: [f32; 4] = [-26.0, -26.0, 42.0, 46.0];
 
 /// How wide the bending edge of the glass is, and how far it throws the picture, in design pixels.
-const BEVEL: f32 = 7.5;
-const THROW: f32 = 15.0;
+pub const BEVEL: f32 = 7.5;
+pub const THROW: f32 = 15.0;
 
 /// For a point inside the outline: the direction to the nearest edge, scaled by how strongly it bends. Just
 /// outside, the nearest edge lies the other way, so there it is turned around and runs on smoothly.
@@ -327,6 +327,11 @@ fn bend(p: (f32, f32), edge: &[(f32, f32)], bevel: f32) -> (f32, f32) {
 /// Real glass: every pixel shows what is behind it, pulled inward near the edge. Red, green and blue
 /// bend by slightly different amounts, which gives the faint colour split of thick glass.
 pub fn glass(out: &mut PixmapMut, edge: &[(f32, f32)], inside: &Mask, behind: &Behind, corner: (f32, f32), scale: f32) -> bool {
+    // macOS bends the screen itself and only wants to know how
+    #[cfg(target_os = "macos")]
+    if behind.px.is_empty() {
+        return crate::lens::glass(out, edge, inside, corner, scale);
+    }
     surface(out, edge, inside, BEVEL * scale, scale, |x, y, bx, by| {
         // near the edge one pixel shows several of the screen. Looking at just one of them makes text flicker
         // under a slow cursor, so take the average along the way the glass bends
@@ -716,7 +721,10 @@ impl Artist {
                 let white = |a: f32| rgba(255, 255, 255, a * k);
                 let body = gradient(tl, br, &[(0.0, white(0.46)), (0.5, white(0.16)), (1.0, white(0.34))]);
                 out.fill_path(&path, &body, FillRule::Winding, id, None);
-                for w in [9.0, 7.0, 5.0, 3.0] {
+                // the lens of macOS has done this already
+                let lens = cfg!(target_os = "macos") && bent && look.behind.is_some_and(|b| b.px.is_empty());
+                let lines: &[f32] = if lens { &[] } else { &[9.0, 7.0, 5.0, 3.0] };
+                for &w in lines {
                     let shade = solid(rgba(0, 0, 0, 0.035));
                     out.stroke_path(&path, &shade, &stroke(w), id, Some(&inside));
                 }

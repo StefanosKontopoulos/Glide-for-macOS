@@ -389,6 +389,12 @@ impl Tag {
         (self.x, self.y) = (Spring::at(x), Spring::at(y));
     }
 
+    /// Where it has got to on its way behind the cursor.
+    #[cfg(target_os = "macos")]
+    pub fn at(&self) -> (f64, f64) {
+        (self.x.x, self.y.x)
+    }
+
     /// How far it still has to go to catch up with the cursor.
     pub fn behind(&self, x: f64, y: f64) -> (f32, f32) {
         ((x - self.x.x) as f32, (y - self.y.x) as f32)

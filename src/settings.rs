@@ -2,7 +2,9 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+#[cfg(windows)]
 use windows_sys::Win32::System::Registry::*;
+#[cfg(windows)]
 use windows_sys::core::w;
 
 /// name, default, lowest, highest
@@ -130,8 +132,17 @@ pub fn parse(text: &str, mut values: Values) -> Values {
     values
 }
 
+#[cfg(windows)]
 fn file() -> Option<PathBuf> {
     Some(Path::new(&std::env::var_os("APPDATA")?).join("Glide").join("settings.txt"))
+}
+
+#[cfg(target_os = "macos")]
+fn file() -> Option<PathBuf> {
+    // another folder, for trying things out without touching the real settings
+    let folder = std::env::var_os("GLIDE_SETTINGS").map(PathBuf::from);
+    let usual = || Some(Path::new(&std::env::var_os("HOME")?).join("Library/Application Support/Glide"));
+    Some(folder.or_else(usual)?.join("settings.txt"))
 }
 
 /// False when there was nothing saved yet, which means this is the first run.
@@ -157,12 +168,19 @@ pub fn save() {
 }
 
 /// The pointer size chosen in Windows' accessibility settings, so Glide starts out matching it.
+#[cfg(windows)]
 pub fn windows_pointer_percent() -> u32 {
     let (mut base, mut len) = (32u32, 4u32);
     let at = w!("Control Panel\\Cursors");
     let into = &mut base as *mut u32 as _;
     unsafe { RegGetValueW(HKEY_CURRENT_USER, at, w!("CursorBaseSize"), RRF_RT_REG_DWORD, std::ptr::null_mut(), into, &mut len) };
     base.clamp(16, 256) * 100 / 32
+}
+
+/// The same for the pointer size under Accessibility, Display in System Settings.
+#[cfg(target_os = "macos")]
+pub fn windows_pointer_percent() -> u32 {
+    (crate::sys::pointer_scale() * 100.0) as u32
 }
 
 #[cfg(test)]
