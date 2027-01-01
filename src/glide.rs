@@ -64,6 +64,9 @@ pub fn feel(feel: usize, material: usize, stretch: bool, strength: f64) -> Feel 
     Feel { hz: hz * faster / more, damping: damping * damper, lead, wobble: wobble * damper, stretch, press }
 }
 
+/// How much shorter the glide gets on the fastest screens. It is as it always was at 60 pictures a second and below.
+const SHORTER: f64 = 0.35;
+
 const SNAP_SECS: f64 = 0.14;
 const DROPLET_SECS: f64 = 0.085;
 
@@ -154,7 +157,9 @@ impl Glide {
             (165.0, 1.0, 1.0)
         } else {
             let tight = 1.0 + 0.7 * (1.0 - (self.speed / 700.0).min(1.0));
-            ((TAU * feel.hz * tight).min(STIFFEST), feel.damping, feel.lead)
+            // everything else gets quicker on a fast screen, so the same glide would feel slow there
+            let quick = 1.0 - SHORTER * (1.0 - dt * 60.0).max(0.0);
+            ((TAU * feel.hz * tight / quick).min(STIFFEST), feel.damping, feel.lead)
         };
         let v = self.x.v.hypot(self.y.v) / i.scale;
         let moves = !i.calm && shape != LOADER && shape != TICK;
@@ -275,6 +280,26 @@ mod tests {
                     assert!((g.x.x - 400.0).abs() < 0.05, "feel {f} material {m} at {hz} Hz: {}", g.x.x);
                     assert!(g.at_rest(), "feel {f} material {m} still moving at {hz} Hz");
                 }
+            }
+        }
+    }
+
+    /// How many milliseconds the cursor trails a steady, fast move.
+    fn trail(feel: &Feel, hz: f64) -> f64 {
+        let mut g = Glide::new(0.0, 0.0);
+        (1..=hz as usize).for_each(|n| g.step(&input(n as f64 * 1000.0 / hz), feel, 1.0 / hz));
+        1000.0 - g.x.x
+    }
+
+    #[test]
+    fn fast_screens_get_a_shorter_glide_without_more_bounce() {
+        for (f, m, s) in (0..30).map(|n| (n % 3, n / 3 % 5, [1.0, 2.0][n / 15])) {
+            let feel = feel(f, m, true, s);
+            let (slow, bounce) = (trail(&feel, 60.0), flick(&feel, 1.0 / 60.0).1);
+            for hz in [100.0, 144.0, 165.0, 240.0, 360.0, 500.0] {
+                let (fast, over) = (trail(&feel, hz), flick(&feel, 1.0 / hz).1);
+                assert!(fast > slow * 0.4 && fast < slow + 0.5, "feel {f} material {m} strength {s} at {hz} Hz: {fast} against {slow}");
+                assert!(over < (bounce * 1.25).max(bounce + 4.0), "feel {f} material {m} strength {s} at {hz} Hz: {over} against {bounce}");
             }
         }
     }

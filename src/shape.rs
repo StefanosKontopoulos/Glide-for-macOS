@@ -200,20 +200,16 @@ pub struct Behind {
 }
 
 impl Behind {
-    /// Colour at a point on the screen, blended between pixels. None outside what was read.
-    fn at(&self, x: f32, y: f32) -> Option<[f32; 3]> {
+    /// Red (16), green (8) or blue (0) at a point on the screen, blended between pixels. None outside what was read.
+    fn at(&self, x: f32, y: f32, color: u32) -> Option<f32> {
         let (x, y) = (x - self.x as f32 - 0.5, y - self.y as f32 - 0.5);
         if x < 0.0 || y < 0.0 || x >= (self.w - 1) as f32 || y >= (self.h - 1) as f32 {
             return None;
         }
         let (i, j) = (x as usize, y as usize);
         let (u, v) = (x - i as f32, y - j as f32);
-        let p = |i: usize, j: usize| self.px[j * self.w as usize + i];
-        let (a, b, c, d) = (p(i, j), p(i + 1, j), p(i, j + 1), p(i + 1, j + 1));
-        Some([16, 8, 0].map(|s| {
-            let ch = |p: u32| (p >> s & 255) as f32;
-            (ch(a) * (1.0 - u) + ch(b) * u) * (1.0 - v) + (ch(c) * (1.0 - u) + ch(d) * u) * v
-        }))
+        let p = |i: usize, j: usize| (self.px[j * self.w as usize + i] >> color & 255) as f32;
+        Some((p(i, j) * (1.0 - u) + p(i + 1, j) * u) * (1.0 - v) + (p(i, j + 1) * (1.0 - u) + p(i + 1, j + 1) * u) * v)
     }
 }
 
@@ -236,9 +232,10 @@ impl Behind {
 const BEVEL: f32 = 7.5;
 const THROW: f32 = 15.0;
 
-/// For a point inside the outline: the direction to the nearest edge, scaled by how strongly it bends.
+/// For a point inside the outline: the direction to the nearest edge, scaled by how strongly it bends. Just
+/// outside, the nearest edge lies the other way, so there it is turned around and runs on smoothly.
 fn bend(p: (f32, f32), edge: &[(f32, f32)], bevel: f32) -> (f32, f32) {
-    let (mut best, mut to) = (f32::MAX, (0.0, 0.0));
+    let (mut best, mut to, mut inside) = (f32::MAX, (0.0, 0.0), false);
     let mut a = edge[edge.len() - 1];
     for &b in edge {
         let (ex, ey) = (b.0 - a.0, b.1 - a.1);
@@ -248,21 +245,35 @@ fn bend(p: (f32, f32), edge: &[(f32, f32)], bevel: f32) -> (f32, f32) {
         if q < best {
             (best, to) = (q, d);
         }
+        // a line to the right crosses the outline an odd number of times
+        inside ^= (a.1 > p.1) != (b.1 > p.1) && p.0 < a.0 + (p.1 - a.1) / ey * ex;
         a = b;
     }
     let d = best.sqrt();
-    let k = (1.0 - (d / bevel).min(1.0)).powi(2) / d.max(0.35);
+    let k = (1.0 - (d / bevel).min(1.0)).powi(2) / d.max(0.35) * if inside { 1.0 } else { -1.0 };
     (to.0 * k, to.1 * k)
 }
 
 /// Real glass: every pixel shows what is behind it, pulled inward near the edge. Red, green and blue
 /// bend by slightly different amounts, which gives the faint colour split of thick glass.
 pub fn glass(out: &mut PixmapMut, edge: &[(f32, f32)], inside: &Mask, behind: &Behind, corner: (f32, f32), scale: f32) -> bool {
-    surface(out, edge, inside, (BEVEL * scale, 0), scale, |x, y, bx, by| {
-        let one = |split: f32| behind.at(corner.0 + x - bx * THROW * scale * split, corner.1 + y - by * THROW * scale * split);
+    surface(out, edge, inside, BEVEL * scale, scale, |x, y, bx, by| {
+        // near the edge one pixel shows several of the screen. Looking at just one of them makes text flicker
+        // under a slow cursor, so take the average along the way the glass bends
+        let steep = bx.hypot(by).max(1e-6);
+        let wide = 3.0 * THROW / BEVEL * steep.sqrt();
+        let taps = if wide > 0.5 { 4 } else { 1 };
+        let one = |split: f32, color: u32| {
+            let mut sum = 0.0;
+            for n in 0..taps {
+                let along = ((n as f32 + 0.5) / taps as f32 - 0.5) * wide / steep - THROW * scale * split;
+                sum += behind.at(corner.0 + x + bx * along, corner.1 + y + by * along, color)?;
+            }
+            Some(sum / taps as f32)
+        };
         // a touch brighter than the background, the way thick glass gathers light
         let lit = |c: f32| c * 1.05 + 5.0;
-        Some([lit(one(0.9)?[0]), lit(one(1.0)?[1]), lit(one(1.1)?[2])])
+        Some([lit(one(0.9, 16)?), lit(one(1.0, 8)?), lit(one(1.1, 0)?)])
     })
 }
 
@@ -279,7 +290,7 @@ fn chrome(out: &mut PixmapMut, edge: &[(f32, f32)], inside: &Mask, middle: (f32,
         (0.5, [205.0, 213.0, 221.0]),
         (0.8, [255.0, 255.0, 255.0]),
     ];
-    surface(out, edge, inside, (9.0 * scale, 4), scale, |x, y, bx, by| {
+    surface(out, edge, inside, 9.0 * scale, scale, |x, y, bx, by| {
         let slope = -(bx * 0.55 + by * 0.83);
         let across = ((x - middle.0) * 0.6 - (y - middle.1) * 0.8) / size;
         let v = (slope * 1.05 + 0.08 + (across * 2.2 + turn).sin() * 0.2).clamp(-1.0, 0.799);
@@ -292,12 +303,13 @@ fn chrome(out: &mut PixmapMut, edge: &[(f32, f32)], inside: &Mask, middle: (f32,
 }
 
 /// Colours every pixel inside the outline, given its place and which way (and how steeply) the
-/// surface slopes there. `bevel` is how wide the sloping edge is, and how often to smooth it. Pixels without a colour are left alone; false when none had one.
+/// surface slopes there. `bevel` is how wide the sloping edge is. Pixels without a colour are left alone; false
+/// when none had one.
 fn surface(
     out: &mut PixmapMut,
     edge: &[(f32, f32)],
     inside: &Mask,
-    bevel: (f32, usize),
+    bevel: f32,
     scale: f32,
     color: impl Fn(f32, f32, f32, f32) -> Option<[f32; 3]>,
 ) -> bool {
@@ -306,22 +318,18 @@ fn surface(
         (x0, y0, x1, y1) = (x0.min(p.0), y0.min(p.1), x1.max(p.0), y1.max(p.1));
     }
     let (w, h) = (out.width() as usize, out.height() as usize);
-    let (x0, y0) = (x0.floor().max(0.0) as usize, y0.floor().max(0.0) as usize);
+    // the grid below starts exactly at the outline: on whole pixels it would jump about under a slow cursor
+    let (left, top) = (x0.max(0.0), y0.max(0.0));
+    let (x0, y0) = (left as usize, top as usize);
     let (x1, y1) = ((x1.ceil() as usize).min(w - 1), (y1.ceil() as usize).min(h - 1));
     // big cursors work the bending out on a coarser grid and blend between, to stay fast
     let q = (scale / 1.4).ceil().max(1.0) as usize;
     let (gw, gh) = ((x1 - x0) / q + 2, (y1 - y0) / q + 2);
     let mask = inside.data();
-    let mut grid: Vec<(f32, f32)> = (0..gw * gh)
-        .map(|n| {
-            let (x, y) = (x0 + n % gw * q, y0 + n / gw * q);
-            let slope = bend((x as f32 + 0.5, y as f32 + 0.5), edge, bevel.0);
-            // just outside, the nearest edge lies the other way
-            let out = bevel.1 > 0 && (x >= w || y >= h || mask[y * w + x] == 0);
-            if out { (-slope.0, -slope.1) } else { slope }
-        })
-        .collect();
-    for _ in 0..bevel.1 {
+    let mut grid: Vec<(f32, f32)> =
+        (0..gw * gh).map(|n| bend((left + (n % gw * q) as f32, top + (n / gw * q) as f32), edge, bevel)).collect();
+    // narrow parts slope both ways at once, and the middle must not flip from one pixel to the next
+    for _ in 0..4 {
         let old = grid.clone();
         for y in 1..gh - 1 {
             for x in 1..gw - 1 {
@@ -339,8 +347,9 @@ fn surface(
             if cover == 0 {
                 continue;
             }
-            let (gx, gy) = ((x - x0) / q, (y - y0) / q);
-            let (u, v) = (((x - x0) % q) as f32 / q as f32, ((y - y0) % q) as f32 / q as f32);
+            let (u, v) = (((x as f32 + 0.5 - left) / q as f32).max(0.0), ((y as f32 + 0.5 - top) / q as f32).max(0.0));
+            let (gx, gy) = (u as usize, v as usize);
+            let (u, v) = (u.fract(), v.fract());
             let (a, b) = (grid[gy * gw + gx], grid[gy * gw + gx + 1]);
             let (c, d) = (grid[(gy + 1) * gw + gx], grid[(gy + 1) * gw + gx + 1]);
             let l = |a: f32, b: f32, c: f32, d: f32| (a * (1.0 - u) + b * u) * (1.0 - v) + (c * (1.0 - u) + d * u) * v;

@@ -1027,6 +1027,109 @@ mod tests {
         assert!(draw(Some((0, 0))).0 == plain, "nothing was read there");
     }
 
+    /// The picture in the glass used to flicker over text while the cursor moved slowly.
+    #[test]
+    fn glass_is_calm_under_a_slow_cursor() {
+        const N: usize = 600;
+        // like text: thin dark strokes on white
+        let px = (0..N * N).map(|i| if i % N / 2 % 4 == 0 && i / N / 9 % 2 == 0 { 0x202020 } else { 0xFFFFFF }).collect();
+        let screen = Behind { x: 0, y: 0, w: N as i32, h: N as i32, px };
+        let (mut artist, g) = (Artist::new(), posing(ARROW, false));
+        // how many pixels of a hundred change a lot when the cursor moves a tenth of a pixel
+        for (scale, most) in [(1.0f32, 0.5), (1.5, 0.3), (2.0, 0.3), (3.0, 0.4)] {
+            let px = (SIZE * scale).ceil() as usize;
+            let (mut before, mut jumps, mut all) = (vec![0u8; N * N], 0, 0);
+            for n in 0..60 {
+                let (x, y) = (250.0 + n as f32 * 0.1, 250.0 + n as f32 * 0.04);
+                let corner = ((x - ORIGIN * scale).floor(), (y - ORIGIN * scale).floor());
+                let look = Look { material: GLASS, scale, time: 1.0, behind: Some(&screen), corner, shadow: false };
+                let mut pic = Pixmap::new(px as u32, px as u32).unwrap();
+                artist.draw(&mut pic.as_mut(), &g, (x - corner.0, y - corner.1), &look);
+                let mut now = vec![0u8; N * N];
+                for (i, p) in pic.pixels().iter().enumerate().filter(|(_, p)| p.alpha() == 255) {
+                    now[(corner.1 as usize + i / px) * N + corner.0 as usize + i % px] = p.green().max(1);
+                }
+                let both = before.iter().zip(&now).filter(|(a, b)| **a > 0 && **b > 0);
+                let (big, count) = both.fold((0, 0), |s, (a, b)| (s.0 + (a.abs_diff(*b) > 60) as usize, s.1 + 1));
+                (jumps, all, before) = (jumps + big, all + count, now);
+            }
+            let share = jumps as f64 * 100.0 / all as f64;
+            println!("scale {scale}: {share:.2} of 100 pixels jump");
+            assert!(share < most, "scale {scale}: {share}");
+        }
+    }
+
+    /// A panic while drawing ends Glide, and the normal cursor comes back.
+    #[test]
+    fn a_wildly_shaken_mouse_never_breaks_the_drawing() {
+        let mut seed = 7u32;
+        let mut any = |n: u32| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) % n
+        };
+        let mut artist = Artist::new();
+        let parts = [(Some(true), "Muted".to_string()), (None, "Caps".to_string())];
+        // 60 rounds passed too, but take half a minute
+        for round in 0..10 {
+            let (material, scale) = (round % 5, [1.0, 1.25, 1.5, 2.0f32][any(4) as usize]);
+            let feel = feel(any(3) as usize, material, true, any(9) as f64 / 4.0);
+            let chosen = [0.5, 1.0, 2.0, 3.0f64][any(4) as usize];
+            let (mut g, mut tag, mut effects, mut shake) = (Glide::new(0.0, 0.0), Tag::new(0.0, 0.0), Effects::default(), Shake::default());
+            let mut behind = Behind::default();
+            let (mut now, mut at) = (0.0, (0, 0));
+            for n in 0..40 {
+                let dt = [0.0, 0.002, 0.007, 0.016, 0.3][any(5) as usize];
+                now += dt;
+                // from one side of two screens to the other and back
+                at = if any(4) == 0 { at } else { (if n % 2 == 0 { -1920 } else { 0 } + any(1920) as i32, any(1080) as i32) };
+                let size = if shake.step(at.0 as f64, g.speed, now) { (chosen * 3.1).min(4.0) } else { chosen };
+                let (clicked, shape) = (any(5) == 0, any(SHAPES as u32) as usize);
+                let (x, y) = (at.0 as f64, at.1 as f64);
+                let input = Input {
+                    x,
+                    y,
+                    clicked,
+                    held: any(2) == 0,
+                    shape,
+                    scale: scale as f64,
+                    calm: false,
+                    exact: false,
+                    size,
+                    dark: any(2) == 0,
+                };
+                g.step(&input, &feel, dt);
+                let c = scale * g.size.x as f32;
+                if clicked {
+                    effects.click(x, y, now);
+                }
+                effects.drag(g.x.x, g.y.x, now);
+                effects.scroll(any(3) as i32 * 120 - 120);
+                effects.step(now, dt, (g.x.x + (20.0 * c + 13.0 * scale) as f64, g.y.x + (9.0 * c) as f64));
+                let vx = g.x.v / scale as f64;
+                let focus = Some((0.5, 700));
+                tag.step(&TagInput { x: g.x.x, y: g.y.x, vx, parts: &parts, focus, side: any(2) == 0, up: any(2) == 0, calm: false }, dt);
+
+                let scene =
+                    |r: &fx::Rect| Scene { material, tone: g.tone.x as f32, u: scale, c, behind: Some(&behind), corner: (r.x, r.y) };
+                let sheet = |w: f32, h: f32| Pixmap::new(w as u32, h as u32).unwrap();
+                if let Some(r) = effects.bounds(scale) {
+                    effects.draw(&mut sheet(r.w, r.h).as_mut(), &scene(&r), now);
+                }
+                if let Some(r) = tag.bounds(scale, c) {
+                    tag.draw(&mut sheet(r.w, r.h).as_mut(), &scene(&r));
+                }
+                let room = (g.size.x as f32 * 4.0).ceil() / 4.0 * scale;
+                let px = (SIZE * room).ceil();
+                let corner = ((g.x.x as f32 - ORIGIN * room).floor(), (g.y.x as f32 - ORIGIN * room).floor());
+                let look = Look { material, scale: c, time: now as f32, behind: Some(&behind), corner, shadow: true };
+                artist.draw(&mut sheet(px, px).as_mut(), &g, (g.x.x as f32 - corner.0, g.y.x as f32 - corner.1), &look);
+                // the picture of the screen is always a little late
+                let (bx, by) = (g.x.x as i32 - 150, g.y.x as i32 - 150);
+                behind = Behind { x: bx, y: by, w: 300, h: 300, px: vec![0x808080; 300 * 300] };
+            }
+        }
+    }
+
     #[test]
     fn a_picture_that_fits_is_drawn_the_same_again() {
         let mut artist = Artist::new();
