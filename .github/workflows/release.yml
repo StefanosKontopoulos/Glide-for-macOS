@@ -11,7 +11,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - name: The tag and the app must have the same number
         run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' mac/Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
