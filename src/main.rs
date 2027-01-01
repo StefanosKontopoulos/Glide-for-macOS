@@ -551,7 +551,7 @@ unsafe fn run() {
             let clicks = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].map(|k| GetAsyncKeyState(k as i32) as u16);
             let held = clicks.iter().any(|c| c & 0x8000 != 0);
             let clicked = clicks.iter().any(|c| c & 1 != 0);
-            let shaking = shake.step(at.x as f64, g.speed, now) && is(settings::SHAKE) && !calm;
+            let shaking = shake.step(at.x as f64, g.speed, held, now) && is(settings::SHAKE) && !calm;
             let size = if shaking { (chosen * 3.1).min(4.0) } else { chosen };
 
             // the screen behind: for the glass to bend, and to know whether we are over something dark
@@ -1087,7 +1087,7 @@ mod tests {
                 now += dt;
                 // from one side of two screens to the other and back
                 at = if any(4) == 0 { at } else { (if n % 2 == 0 { -1920 } else { 0 } + any(1920) as i32, any(1080) as i32) };
-                let size = if shake.step(at.0 as f64, g.speed, now) { (chosen * 3.1).min(4.0) } else { chosen };
+                let size = if shake.step(at.0 as f64, g.speed, false, now) { (chosen * 3.1).min(4.0) } else { chosen };
                 let (clicked, shape) = (any(5) == 0, any(SHAPES as u32) as usize);
                 let (x, y) = (at.0 as f64, at.1 as f64);
                 let input = Input {

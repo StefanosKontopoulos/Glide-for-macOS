@@ -233,8 +233,9 @@ pub struct Shake {
 }
 
 impl Shake {
-    /// `now` in seconds, `speed` in design pixels a second. True while the cursor should be big.
-    pub fn step(&mut self, x: f64, speed: f64, now: f64) -> bool {
+    /// `now` in seconds, `speed` in design pixels a second, `held` while a mouse button is down: dragging and selecting
+    /// go back and forth too. True while the cursor should be big.
+    pub fn step(&mut self, x: f64, speed: f64, held: bool, now: f64) -> bool {
         let d = x - self.x;
         if d.abs() > 6.0 {
             if speed > 900.0 && d.signum() != self.way {
@@ -246,6 +247,10 @@ impl Shake {
         self.turns.retain(|t| now - t < 0.6);
         if self.turns.len() > 5 {
             self.until = now + 0.7;
+        }
+        if held {
+            self.turns.clear();
+            self.until = now;
         }
         now < self.until
     }
@@ -389,18 +394,21 @@ mod tests {
 
     #[test]
     fn only_a_real_shake_grows_the_cursor() {
-        let run = |path: fn(f64) -> f64| {
+        // the button is down until `drag`
+        let run = |path: fn(f64) -> f64, drag: f64| {
             let (mut s, mut last, mut grew) = (Shake::default(), 0.0, false);
             for n in 0..144 {
                 let t = n as f64 / 144.0;
                 let x = path(t);
-                grew |= s.step(x, (x - last).abs() * 144.0, t);
+                grew |= s.step(x, (x - last).abs() * 144.0, t < drag, t);
                 last = x;
             }
             grew
         };
-        assert!(run(|t| 150.0 * (t * 50.0).sin()), "a shake was missed");
-        assert!(!run(|t| 1500.0 * t), "a fast straight move counted");
-        assert!(!run(|t| 60.0 * (t * 12.0).sin()), "slow back and forth counted");
+        assert!(run(|t| 150.0 * (t * 50.0).sin(), 0.0), "a shake was missed");
+        assert!(!run(|t| 150.0 * (t * 50.0).sin(), 1.0), "dragging back and forth counted");
+        assert!(!run(|t| if t < 0.5 { 150.0 * (t * 50.0).sin() } else { 0.0 }, 0.5), "it grew after letting go");
+        assert!(!run(|t| 1500.0 * t, 0.0), "a fast straight move counted");
+        assert!(!run(|t| 60.0 * (t * 12.0).sin(), 0.0), "slow back and forth counted");
     }
 }
