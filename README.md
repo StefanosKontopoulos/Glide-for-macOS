@@ -130,7 +130,7 @@ It shows in recordings and screen sharing, and stays out of screenshots. If you 
 
 In fullscreen games, over cursors made by other apps, and when Windows asks for administrator permission.
 
-Over the Start menu, snap layouts, a taskbar that hides itself and other Windows menus, Glide keeps its look but does not glide. Windows keeps those above normal apps like Glide.
+Over the Start menu, snap layouts, a taskbar that hides itself and other Windows menus, Glide keeps its look but does not glide, and click effects and badges do not show. Windows keeps those above normal apps like Glide.
 
 </details>
 

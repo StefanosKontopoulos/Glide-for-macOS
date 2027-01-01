@@ -83,40 +83,66 @@ enum Place {
     Game,
 }
 
-/// Glass over Windows' own menus: a system cursor, drawn again as the mouse moves.
+/// Glass and the scroll bead over Windows' own menus: a system cursor, drawn again as the mouse moves or scrolls.
 #[derive(Default)]
 struct MenuGlass {
+    /// Whether it is glass that bends.
+    bend: bool,
     at: (i32, i32),
     moved: Option<Instant>,
     drawn: Option<((i32, i32), u32, u32)>,
     /// The scale at which a cursor turned out to fit.
     fits: Option<(u32, f32)>,
+    /// The cursor with the scroll bead on it, which has to go again.
+    beaded: Option<(usize, u32)>,
 }
 
 impl MenuGlass {
-    /// Draws the glass, if there is any, and says whether it is dark there.
-    unsafe fn step(&mut self, eye: &Eye, artist: &mut Artist, glass: Option<(usize, u32)>, at: POINT, c: f32, dark: bool) -> bool {
+    /// Draws what has changed on the cursor `worn`, a shape and its number, and says whether it is dark there.
+    /// `scene` is how it looks at rest, `bead` has the time and how much of it went by.
+    unsafe fn step(
+        &mut self,
+        eye: &Eye,
+        artist: &mut Artist,
+        worn: Option<(usize, u32)>,
+        at: POINT,
+        scene: fx::Scene,
+        bead: (&mut Effects, f64, f64),
+    ) -> bool {
+        let (material, u, c, dark) = (scene.material, scene.u, scene.c, scene.tone > 0.5);
+        let (effects, now, dt) = bead;
+        // another cursor took over while this one had the bead on it
+        if let Some((shape, id)) = self.beaded.take_if(|b| Some(*b) != worn) {
+            let (pic, hot, _) = sketch(artist, shape, material, c, dark, None);
+            unsafe { wear(icon(pic, Some(hot)), id) };
+        }
         if self.at != (at.x, at.y) {
             (self.at, self.moved) = ((at.x, at.y), Some(Instant::now()));
         }
-        let moving = glass.is_some() && self.moved.is_some_and(|t| t.elapsed().as_millis() < 300);
+        let moving = self.bend && worn.is_some() && self.moved.is_some_and(|t| t.elapsed().as_millis() < 300);
         let near = (60.0 * c) as i32;
         let around = |r: i32| (at.x - r, at.y - r, 2 * r, 2 * r);
         eye.look_bare(around(near + 100), moving); // some room for a mouse on the move
         let serial = eye.serial();
         let behind = eye.latest();
-        if let Some((shape, id)) = glass
+        let fits = self.fits.filter(|f| worn.is_some_and(|w| w.1 == f.0)).map_or(c, |f| f.1);
+        effects.step(now, dt, (at.x as f64 + (20.0 * fits + 13.0 * u) as f64, at.y as f64 + (9.0 * fits) as f64));
+        let scrolling = effects.active();
+        let bent = self.bend && overlay::covers(&behind, around(near));
+        if let Some((shape, id)) = worn
             && let view = Some((self.at, serial, id))
-            && self.drawn != view
-            && overlay::covers(&behind, around(near))
+            && (scrolling || self.beaded.is_some() || bent && self.drawn != view)
         {
-            let c = self.fits.filter(|f| f.0 == id).map_or(c, |f| f.1);
-            let (pic, hot, c) = sketch(artist, shape, GLASS, c, dark, Some((&behind, at)));
+            let under = bent.then_some(&*behind);
+            let (mut pic, mut hot, c) = sketch(artist, shape, material, fits, dark, under.map(|b| (b, at)));
+            if scrolling {
+                (pic, hot) = with_bead(pic, hot, effects, at, fx::Scene { behind: under, ..scene }, now);
+            }
             unsafe { wear(icon(pic, Some(hot)), id) };
-            (self.drawn, self.fits) = (view, Some((id, c)));
+            (self.drawn, self.fits, self.beaded) = (view, Some((id, c)), scrolling.then_some((shape, id)));
         }
         unsafe {
-            if !moving {
+            if !moving && !scrolling {
                 MsgWaitForMultipleObjects(0, null(), 0, 30, QS_ALLINPUT);
             } else if DwmFlush() != 0 {
                 Sleep(8);
@@ -124,6 +150,23 @@ impl MenuGlass {
         }
         behind.brightness(at.x, at.y, near / 2).map_or(dark, |b| b < if dark { 140 } else { 115 })
     }
+}
+
+/// The scroll bead beside a cursor whose tip is at `at`, in one picture. Without it if Windows would not show one so large.
+fn with_bead(pic: Pixmap, hot: (u32, u32), effects: &Effects, at: POINT, scene: fx::Scene, now: f64) -> (Pixmap, (u32, u32)) {
+    let Some(r) = effects.bounds(scene.u) else { return (pic, hot) };
+    // all of it seen from the tip
+    let (left, top) = (-(hot.0 as i32), -(hot.1 as i32));
+    let (x, y) = (left.min(r.x.floor() as i32 - at.x), top.min(r.y.floor() as i32 - at.y));
+    let x1 = (left + pic.width() as i32).max((r.x + r.w).ceil() as i32 - at.x);
+    let y1 = (top + pic.height() as i32).max((r.y + r.h).ceil() as i32 - at.y);
+    if x1 - x > WIDEST || y1 - y > WIDEST {
+        return (pic, hot);
+    }
+    let mut both = Pixmap::new((x1 - x) as u32, (y1 - y) as u32).unwrap();
+    both.draw_pixmap(left - x, top - y, pic.as_ref(), &Default::default(), Default::default(), None);
+    effects.draw(&mut both.as_mut(), &fx::Scene { corner: ((at.x + x) as f32, (at.y + y) as f32), ..scene }, now);
+    (both, (-x as u32, -y as u32))
 }
 
 /// Glide as the Windows cursor itself. Windows moves that one without us, so it is exactly as quick as the normal
@@ -479,7 +522,8 @@ unsafe fn run() {
             let menu_bend = stand_in && bend_wanted && !still;
             // without any delay to draw we can be the Windows cursor itself, wherever Windows leaves its size alone
             let exact = is(settings::INSTANT) || calm || get(settings::STRENGTH) == 0;
-            let ours = exact && plain && !stand_in && scale == GetDpiForSystem() as f32 / 96.0;
+            let as_it_is = plain && scale == GetDpiForSystem() as f32 / 96.0;
+            let ours = exact && as_it_is && !stand_in;
             if UNDRESSED.swap(false, Relaxed) && worn.is_some() {
                 worn = None;
             }
@@ -509,7 +553,9 @@ unsafe fn run() {
                 (worn, native) = (None, Native::default());
             }
             let Some(shape) = shape else {
-                active = false;
+                if std::mem::take(&mut active) || !stand_in {
+                    effects.clear();
+                }
                 if hidden {
                     MagShowSystemCursor(1);
                     hidden = false;
@@ -517,12 +563,19 @@ unsafe fn run() {
                 for w in [&mut fx_window, &mut tag_window, &mut cursor, &mut dot_window] {
                     w.hide();
                 }
-                effects.clear();
                 waiting = None;
+                let wheel = WHEEL.swap(0, Relaxed);
                 if stand_in {
-                    let glass = known.iter().find(|k| menu_bend && k.0 == info.hCursor).map(|k| (k.1, k.2));
+                    if wheel != 0 && is(settings::SCROLL) && !calm && as_it_is {
+                        effects.scroll(wheel);
+                    }
+                    let on = known.iter().find(|k| k.0 == info.hCursor).map(|k| (k.1, k.2));
                     let c = scale * get(settings::SIZE) as f32 / 100.0;
-                    dark = menu_glass.step(&eye, &mut artist, glass, at, c, dark);
+                    let scene = fx::Scene { material, tone: dark as u8 as f32, u: scale, c, behind: None, corner: (0.0, 0.0) };
+                    let bead = (&mut effects, now, now - last);
+                    menu_glass.bend = menu_bend;
+                    dark = menu_glass.step(&eye, &mut artist, on, at, scene, bead);
+                    last = now;
                     continue;
                 }
                 eye.close();
@@ -1149,6 +1202,35 @@ mod tests {
                 behind = Behind { x: bx, y: by, w: 300, h: 300, px: vec![0x808080; 300 * 300] };
             }
         }
+    }
+
+    /// Over Windows' own menus. Writes target/bead.png to look at.
+    #[test]
+    fn the_scroll_bead_fits_beside_a_cursor() {
+        let mut artist = Artist::new();
+        let at = POINT { x: -500, y: 300 };
+        let mut sheet = Pixmap::new(200 * 5, 200).unwrap();
+        sheet.fill(tiny_skia::Color::from_rgba8(90, 120, 150, 255));
+        for material in 0..5 {
+            let u = [1.0, 1.25, 1.5, 2.0, 1.0][material];
+            let (pic, hot, c) = sketch(&mut artist, ARROW, material, u, false, None);
+            let mut effects = Effects::default();
+            effects.scroll(-120);
+            for n in 0..12 {
+                let beside = (at.x as f64 + (20.0 * c + 13.0 * u) as f64, at.y as f64 + (9.0 * c) as f64);
+                effects.step(n as f64 * 0.016, 0.016, beside);
+            }
+            let scene = fx::Scene { material, tone: 0.0, u, c, behind: None, corner: (0.0, 0.0) };
+            let (both, tip) = with_bead(pic.clone(), hot, &effects, at, scene, 0.2);
+            assert!(both.width() > pic.width(), "no bead on material {material}");
+            // the cursor itself stays exactly where it was, seen from its tip
+            for (i, p) in pic.pixels().iter().enumerate().filter(|(_, p)| p.alpha() > 200) {
+                let (x, y) = (i as u32 % pic.width() + tip.0 - hot.0, i as u32 / pic.width() + tip.1 - hot.1);
+                assert_eq!(both.pixel(x, y), Some(*p), "material {material}");
+            }
+            sheet.draw_pixmap(material as i32 * 200 + 5, 5, both.as_ref(), &Default::default(), Default::default(), None);
+        }
+        sheet.save_png("target/bead.png").unwrap();
     }
 
     #[test]
