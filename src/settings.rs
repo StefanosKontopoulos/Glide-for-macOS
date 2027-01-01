@@ -6,7 +6,7 @@ use windows_sys::Win32::System::Registry::*;
 use windows_sys::core::w;
 
 /// name, default, lowest, highest
-pub const KEYS: [(&str, u32, u32, u32); 32] = [
+pub const KEYS: [(&str, u32, u32, u32); 33] = [
     ("on", 1, 0, 1),
     ("feel", 1, 0, 2),
     ("material", 0, 0, 4),
@@ -39,6 +39,7 @@ pub const KEYS: [(&str, u32, u32, u32); 32] = [
     ("key_mic", 1, 0, 1),
     ("instant", 0, 0, 1),
     ("color", 0xC1DCC1, 0, 0xFFFFFF),
+    ("drops", 0, 0, 1),
 ];
 pub const ON: usize = 0;
 pub const FEEL: usize = 1;
@@ -83,6 +84,8 @@ pub const KEY_MIC: usize = 29;
 pub const INSTANT: usize = 30;
 /// What the custom material is made of, as 0xRRGGBB.
 pub const COLOR: usize = 31;
+/// Drops that fall off the cursor while it moves.
+pub const DROPS: usize = 32;
 
 pub type Values = [u32; KEYS.len()];
 

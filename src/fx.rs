@@ -142,6 +142,38 @@ fn disc(out: &mut PixmapMut, x: f32, y: f32, r: f32, c: Color) {
     }
 }
 
+/// Round in front and drawn out behind, more so when it is fast.
+fn droplet(out: &mut PixmapMut, k: &Skin, s: &Scene, (x, y): (f32, f32), v: (f32, f32), r: f32) {
+    let speed = v.0.hypot(v.1).max(0.01);
+    let (cos, sin) = (v.0 / speed, v.1 / speed);
+    let (long, sharp) = (1.0 + (speed / 420.0).min(0.7), (speed / 240.0).min(0.9));
+    let edge: Vec<_> = (0..28)
+        .map(|i| {
+            let a = TAU * i as f32 / 28.0;
+            let (px, py) = (-a.cos() * r * if a.cos() > 0.0 { long } else { 1.0 }, a.sin() * (a / 2.0).sin().powf(sharp) * r);
+            (x + px * cos - py * sin, y + px * sin + py * cos)
+        })
+        .collect();
+    let [top, bottom, rim] = match s.material {
+        GLASS => [hex(0xFFFFFF, 0.85), hex(0xFFFFFF, 0.3), k.rim],
+        METAL => [k.badge[0], k.badge[2], k.rim],
+        CUSTOM => [k.liquid[0], shades(s.tint).body, shades(s.tint).line],
+        CONTRAST => [k.badge[0], k.badge[0], k.text],
+        INK => [k.accent, k.accent, k.badge[1]],
+        _ => [k.liquid[0], k.liquid[1], hex(0xA8453F, 1.0)],
+    };
+    let path = polygon(&edge);
+    if let Some(p) = &path {
+        let stroke =
+            Stroke { width: s.u * if s.material == CONTRAST { 1.6 } else { 0.9 }, line_join: LineJoin::Round, ..Stroke::default() };
+        fill(out, path.clone(), &gradient((x, y - r), (x, y + r), &[(0.0, top), (1.0, bottom)]), None);
+        out.stroke_path(p, &solid(rim), &stroke, Transform::identity(), None);
+    }
+    if k.shine > 0.0 {
+        disc(out, x - 0.28 * r, y - 0.3 * r, 0.24 * r, rgba(255, 255, 255, 0.4 + 0.5 * k.shine));
+    }
+}
+
 fn polygon(points: &[(f32, f32)]) -> Option<Path> {
     let mut pb = PathBuilder::new();
     pb.move_to(points.first()?.0, points[0].1);
@@ -573,12 +605,39 @@ struct Ripple {
     burst: bool,
 }
 
-/// The tail left while dragging, and what happens on a click.
+/// A bit of the cursor's material that came off while it moved.
+struct Drop {
+    from: (f64, f64),
+    v: (f64, f64),
+    t: f64,
+    r: f32,
+    /// Pixels per design pixel.
+    u: f32,
+}
+
+impl Drop {
+    /// Where it is, which way it goes, and how large it still is.
+    fn at(&self, now: f64, home: (f64, f64)) -> ((f32, f32), (f32, f32), f32) {
+        let t = (now - self.t).clamp(0.0, FALL);
+        let pull = 420.0 * self.u as f64;
+        let (x, y) = (self.from.0 + self.v.0 * t, self.from.1 + self.v.1 * t + pull * t * t / 2.0);
+        // gone before it is far away: a window across two screens takes too long to draw
+        let near = 1.0 - (x - home.0).hypot(y - home.1) / (FAR * self.u as f64);
+        let left = (1.0 - (t / FALL).powi(3)) * (near * 3.0).clamp(0.0, 1.0);
+        ((x as f32, y as f32), (self.v.0 as f32, (self.v.1 + pull * t) as f32), self.r * left as f32)
+    }
+}
+
+/// The tail left while dragging, what comes off while moving, and what happens on a click.
 #[derive(Default)]
 pub struct Effects {
     trail: Vec<(f64, f64, f64)>,
     ripples: Vec<Ripple>,
     scroll: Scroll,
+    drops: Vec<Drop>,
+    /// How many there were, and where the cursor was at the last one.
+    shed: (u32, (f64, f64)),
+    home: (f64, f64),
 }
 
 /// A bead in a small tube beside the cursor that slides the way you scroll.
@@ -595,6 +654,9 @@ struct Scroll {
 
 const RIPPLE: f64 = 0.56;
 const TRAIL: f64 = 0.3;
+/// How long a drop lasts, and how far from the cursor it gets in design pixels.
+const FALL: f64 = 0.6;
+const FAR: f64 = 380.0;
 
 impl Effects {
     pub fn click(&mut self, x: f64, y: f64, now: f64) {
@@ -610,6 +672,30 @@ impl Effects {
         self.trail.push((x, y, now));
     }
 
+    /// Lets go of a drop every so often on the way. `v` is the cursor's speed, `c` its size.
+    pub fn shed(&mut self, at: (f64, f64), v: (f64, f64), c: f32, u: f32, now: f64) {
+        self.home = at;
+        let (n, last) = self.shed;
+        let speed = v.0.hypot(v.1) / u as f64;
+        // further apart when fast, so there are never more than about forty
+        let gap = (speed * 0.016).max(20.0) * u as f64;
+        if speed < 220.0 || (at.0 - last.0).hypot(at.1 - last.1) < gap {
+            return;
+        }
+        // steps of the golden ratio look random and never clump
+        let [side, big] = [0.618, 0.382].map(|k| (n as f64 * k).fract());
+        let (away, keep) = ((side - 0.5) * 190.0 * u as f64, (120.0 / speed).min(0.14));
+        let along = 1.0 / speed / u as f64;
+        self.drops.push(Drop {
+            from: at,
+            v: (v.0 * keep - v.1 * along * away, v.1 * keep + v.0 * along * away - 40.0 * u as f64),
+            t: now,
+            r: (3.0 + 4.6 * (big * big) as f32) * c,
+            u,
+        });
+        self.shed = (n.wrapping_add(1), at);
+    }
+
     /// `wheel` is 120 for one notch away from you.
     pub fn scroll(&mut self, wheel: i32) {
         let s = &mut self.scroll;
@@ -621,6 +707,8 @@ impl Effects {
     pub fn step(&mut self, now: f64, dt: f64, beside: (f64, f64)) {
         self.trail.retain(|p| now - p.2 < TRAIL);
         self.ripples.retain(|r| now - r.t < RIPPLE);
+        let home = self.home;
+        self.drops.retain(|d| now - d.t < FALL && d.at(now, home).2 > 0.0);
         let s = &mut self.scroll;
         (s.x, s.y) = beside;
         s.hold -= dt;
@@ -641,14 +729,15 @@ impl Effects {
     }
 
     pub fn active(&self) -> bool {
-        self.trail.len() > 2 || !self.ripples.is_empty() || self.scrolling()
+        self.trail.len() > 2 || !self.ripples.is_empty() || !self.drops.is_empty() || self.scrolling()
     }
 
-    pub fn bounds(&self, u: f32) -> Option<Rect> {
+    pub fn bounds(&self, u: f32, now: f64) -> Option<Rect> {
         let r = self.ripples.iter().map(|r| (r.x as f32, r.y as f32, 60.0 * u));
         let t = self.trail.iter().map(|p| (p.0 as f32, p.1 as f32, 8.0 * u));
         let s = self.scrolling().then_some((self.scroll.x as f32, self.scroll.y as f32, 30.0 * u));
-        around(r.chain(t).chain(s)).filter(|_| self.active())
+        let d = self.drops.iter().map(|d| d.at(now, self.home)).map(|((x, y), _, r)| (x, y, 2.0 * r + 2.0 * u));
+        around(r.chain(t).chain(s).chain(d)).filter(|_| self.active())
     }
 
     fn draw_scroll(&self, out: &mut PixmapMut, k: &Skin, s: &Scene) {
@@ -691,6 +780,12 @@ impl Effects {
             left.extend(right.into_iter().rev());
             let a = if s.material == INK { 0.95 } else { 0.7 };
             fill(out, polygon(&left), &solid(faded(k.accent, a)), None);
+        }
+        for d in &self.drops {
+            let ((x, y), (vx, vy), r) = d.at(now, self.home);
+            if r > 0.3 {
+                droplet(out, &k, s, (x - s.corner.0, y - s.corner.1), (vx / d.u, vy / d.u), r);
+            }
         }
         self.draw_scroll(out, &k, s);
         for r in &self.ripples {
@@ -769,7 +864,7 @@ mod tests {
                 }
                 let now = steps as f64 * 0.016;
                 fx.click(60.0, 60.0, now - 0.18);
-                let r = [tag.bounds(1.0, 1.0).unwrap(), fx.bounds(1.0).unwrap()];
+                let r = [tag.bounds(1.0, 1.0).unwrap(), fx.bounds(1.0, now).unwrap()];
                 let mut back = Pixmap::new(330, 150).unwrap();
                 back.fill(if dark { hex(0x4F0C2F, 1.0) } else { hex(0xFFF6F2, 1.0) });
                 for (n, r) in r.iter().enumerate() {
@@ -790,6 +885,48 @@ mod tests {
             }
         }
         sheet.save_png(concat!(env!("CARGO_MANIFEST_DIR"), "/target/fx.png")).unwrap();
+    }
+
+    /// However fast the mouse goes, and then nothing once it stops. Writes target/drops.png to look at.
+    #[test]
+    fn drops_stay_few_and_near_and_then_let_the_app_sleep() {
+        let mut sheet = Pixmap::new(460 * 6, 300 * 2).unwrap();
+        for (m, speed) in (0..24).map(|n| (n % 6, [900.0, 2500.0, 8000.0, 30000.0][n / 6])) {
+            for u in [1.0, 2.0f32] {
+                let (mut fx, mut now, mut x, mut kept) = (Effects::default(), 0.0, 0.0, 0);
+                while x < 2600.0 * u as f64 {
+                    now += 1.0 / 144.0;
+                    x += speed * u as f64 / 144.0;
+                    fx.shed((x, 100.0), (speed * u as f64, 0.0), u, u, now);
+                    fx.step(now, 1.0 / 144.0, (x, 100.0));
+                    kept = kept.max(fx.drops.len());
+                    let Some(r) = fx.bounds(u, now) else { continue };
+                    assert!(r.w <= 420.0 * u && r.h <= 420.0 * u, "{speed} at {u}: {r:?}");
+                }
+                assert!((1..=45).contains(&kept), "{kept} drops at {speed}");
+                let r = fx.bounds(u, now).unwrap();
+                let mut p = Pixmap::new(r.w as u32 + 2, r.h as u32 + 2).unwrap();
+                let dark = speed > 1000.0;
+                fx.draw(&mut p.as_mut(), &Scene { u, ..scene(m, dark as u8 as f32, (r.x - 1.0, r.y - 1.0)) }, now);
+                let (w, h) = (p.width(), p.height());
+                let seen = |x: u32, y: u32| p.pixel(x, y).unwrap().alpha() > 0;
+                assert!(!(0..w).any(|x| seen(x, 0) || seen(x, h - 1)) && !(0..h).any(|y| seen(0, y) || seen(w - 1, y)), "{m} leaks");
+                if u == 1.0 && speed < 3000.0 {
+                    let (left, top) = (m as i32 * 460, dark as i32 * 300);
+                    let mut back = Pixmap::new(460, 300).unwrap();
+                    back.fill(if dark { hex(0x20242C, 1.0) } else { hex(0xFFF6F2, 1.0) });
+                    back.draw_pixmap(20, 40, p.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+                    sheet.draw_pixmap(left, top, back.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+                }
+                for _ in 0..120 {
+                    now += 1.0 / 144.0;
+                    fx.shed((x, 100.0), (0.0, 0.0), u, u, now);
+                    fx.step(now, 1.0 / 144.0, (x, 100.0));
+                }
+                assert!(!fx.active());
+            }
+        }
+        sheet.save_png(concat!(env!("CARGO_MANIFEST_DIR"), "/target/drops.png")).unwrap();
     }
 
     #[test]

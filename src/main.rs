@@ -154,7 +154,7 @@ impl MenuGlass {
 
 /// The scroll bead beside a cursor whose tip is at `at`, in one picture. Without it if Windows would not show one so large.
 fn with_bead(pic: Pixmap, hot: (u32, u32), effects: &Effects, at: POINT, scene: fx::Scene, now: f64) -> (Pixmap, (u32, u32)) {
-    let Some(r) = effects.bounds(scene.u) else { return (pic, hot) };
+    let Some(r) = effects.bounds(scene.u, now) else { return (pic, hot) };
     // all of it seen from the tip
     let (left, top) = (-(hot.0 as i32), -(hot.1 as i32));
     let (x, y) = (left.min(r.x.floor() as i32 - at.x), top.min(r.y.floor() as i32 - at.y));
@@ -731,6 +731,9 @@ unsafe fn run() {
                 effects.drag(here.0, here.1, now);
             }
             dragged = here;
+            if is(settings::DROPS) && !calm && !gone {
+                effects.shed((g.x.x + 9.0 * c as f64, g.y.x + 13.0 * c as f64), (g.x.v, g.y.v), c.min(2.0 * scale), scale, now);
+            }
             if wheel != 0 && is(settings::SCROLL) && !calm {
                 effects.scroll(wheel);
                 g.scrolled(&feel);
@@ -753,7 +756,7 @@ unsafe fn run() {
             let scene = |r: &fx::Rect| Scene { material, tint, tone: g.tone.x as f32, u: scale, c, behind, corner: (r.x, r.y) };
             // breathing only moves the cursor itself
             if !resting {
-                match effects.bounds(scale) {
+                match effects.bounds(scale, now) {
                     Some(r) => fx_window.paint(r.x as i32, r.y as i32, r.w as i32, r.h as i32, |p| effects.draw(p, &scene(&r), now)),
                     None => fx_window.hide(),
                 }
@@ -1209,7 +1212,7 @@ mod tests {
                     corner: (r.x, r.y),
                 };
                 let sheet = |w: f32, h: f32| Pixmap::new(w as u32, h as u32).unwrap();
-                if let Some(r) = effects.bounds(scale) {
+                if let Some(r) = effects.bounds(scale, now) {
                     effects.draw(&mut sheet(r.w, r.h).as_mut(), &scene(&r), now);
                 }
                 if let Some(r) = tag.bounds(scale, c) {
