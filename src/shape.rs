@@ -30,7 +30,13 @@ pub const ALIAS: usize = 20;
 pub const CELL: usize = 21;
 pub const COLUMN: usize = 22;
 pub const ROW: usize = 23;
-pub const SHAPES: usize = 24;
+/// What browsers show after a press of the wheel, until the mouse says where to scroll: all four ways, or only two.
+pub const PAN: usize = 24;
+pub const PAN_NS: usize = 25;
+pub const PAN_WE: usize = 26;
+/// Scrolling up, and after it the seven other ways, clockwise.
+pub const PAN_TO: usize = 27;
+pub const SHAPES: usize = 35;
 
 pub const GLASS: usize = 0;
 pub const METAL: usize = 1;
@@ -135,25 +141,41 @@ fn four(quarter: &str) -> Outline {
 /// Middle of the help bubble. Its point is the hot spot.
 const BUBBLE: f32 = 12.6;
 
-/// A magnifier around the hot spot with its handle to the lower right, a plain disc, and a bubble.
-fn round() -> [Outline; 3] {
-    let arc = |at: f32, from: i32, to: i32, r: f32| {
+/// A magnifier around the hot spot with its handle to the lower right, a plain disc, a bubble, a larger disc, a pill,
+/// and a drop that points up.
+fn round() -> [Outline; 6] {
+    let arc = |at: (f32, f32), from: i32, to: i32, r: f32| {
         (from..=to).step_by(6).map(move |a| {
             let (s, c) = (a as f32).to_radians().sin_cos();
-            format!("L {} {} ", at + c * r, at + s * r)
+            format!("L {} {} ", at.0 + c * r, at.1 + s * r)
         })
     };
     let closed = |path: String| outline(&path.replacen('L', "M", 1));
     [
-        closed(arc(0.0, -90, 30, LENS).chain(arc(14.0, -45, 135, 2.7)).chain(arc(0.0, 60, 270, LENS)).collect()),
-        closed(arc(0.0, -90, 270, LENS).collect()),
-        closed(arc(0.7, -135, -135, 1.0).chain(arc(BUBBLE, -78, 168, LENS)).chain(arc(0.7, -135, -135, 1.0)).collect()),
+        closed(arc((0.0, 0.0), -90, 30, LENS).chain(arc((14.0, 14.0), -45, 135, 2.7)).chain(arc((0.0, 0.0), 60, 270, LENS)).collect()),
+        closed(arc((0.0, 0.0), -90, 270, LENS).collect()),
+        closed(
+            arc((0.7, 0.7), -135, -135, 1.0).chain(arc((BUBBLE, BUBBLE), -78, 168, LENS)).chain(arc((0.7, 0.7), -135, -135, 1.0)).collect(),
+        ),
+        closed(arc((0.0, 0.0), -90, 270, 12.5).collect()),
+        closed(arc((0.0, -8.5), -90, 0, 7.0).chain(arc((0.0, 8.5), 0, 180, 7.0)).chain(arc((0.0, -8.5), 180, 270, 7.0)).collect()),
+        outline(&format!(
+            "M 0 -15.2 Q 1.2 -15.2 1.8 -14.2 {}L -1.8 -14.2 Q -1.2 -15.2 0 -15.2",
+            arc((0.0, 0.0), -30, 210, 8.6).collect::<String>()
+        )),
     ]
 }
 
 fn turned(o: Outline, degrees: f32) -> Outline {
     let (s, c) = degrees.to_radians().sin_cos();
     o.map(|(x, y)| (x * c - y * s, x * s + y * c))
+}
+
+/// Turned, but still starting at the top, so that one way swings into the next without folding up.
+fn swung(o: Outline, degrees: f32) -> Outline {
+    let mut o = turned(o, degrees);
+    o.rotate_right((degrees / 360.0 * N as f32).round() as usize);
+    o
 }
 
 /// Loading: a stream with a round head that stretches out and gathers in as it circles.
@@ -404,7 +426,7 @@ impl Artist {
         let r = outline(RESIZE);
         let split = outline(SPLIT);
         let p = PATHS.map(outline);
-        let [lens, disc, bubble] = round();
+        let [lens, disc, bubble, pan, pill, drop] = round();
         Artist {
             shapes: [
                 p[0],
@@ -431,6 +453,17 @@ impl Artist {
                 four(FAT),
                 split,
                 turned(split, 90.0),
+                pan,
+                pill,
+                swung(pill, 90.0),
+                drop,
+                swung(drop, 45.0),
+                swung(drop, 90.0),
+                swung(drop, 135.0),
+                swung(drop, 180.0),
+                swung(drop, 225.0),
+                swung(drop, 270.0),
+                swung(drop, 315.0),
             ],
         }
     }
@@ -460,12 +493,14 @@ impl Artist {
     }
 
     /// The ring and the plus or minus on the magnifier, where the plus folds into a minus. Also the bar across
-    /// "not allowed" and the question mark on "help".
+    /// "not allowed", the question mark on "help", and the dot and small arrows for scrolling with the wheel held.
     fn sign(out: &mut PixmapMut, g: &Glide, at: (f32, f32), look: &Look) {
         let [plus, minus, no, help, alias, column, row] =
             [ZOOM_IN, ZOOM_OUT, NO, HELP, ALIAS, COLUMN, ROW].map(|s| (g.blend[s].x as f32).clamp(0.0, 1.0));
         let zoom = (plus + minus).min(1.0);
-        if [zoom, no, help, alias, column, row].iter().all(|b| *b < 0.02) {
+        let pan: [f32; SHAPES - PAN] = std::array::from_fn(|n| (g.blend[PAN + n].x as f32).clamp(0.0, 1.0));
+        let dot = pan.iter().sum::<f32>().min(1.0);
+        if [zoom, no, help, alias, column, row, dot].iter().all(|b| *b < 0.02) {
             return;
         }
         let place = Self::place(g, at, look.scale);
@@ -520,6 +555,18 @@ impl Artist {
         let hook = (-5..=8).map(|i| (i as f32 * 0.33).sin_cos()).map(|(s, c)| (x + s * 3.0, y - c * 3.0));
         line(&hook.chain([(x, y + 3.4), (x, y + 4.0)]).collect::<Vec<_>>(), 1.9, help);
         line(&[(x, y + 7.2), (x, y + 7.3)], 2.2, help);
+        line(&[(0.0, 0.0), (0.0, 0.1)], 4.2, dot);
+        for way in 0..8 {
+            let (s, c) = (way as f32 * 45.0).to_radians().sin_cos();
+            let mut arrow = |far: f32, alpha: f32| {
+                line(&[(-2.7, 2.7 - far), (0.0, -far), (2.7, 2.7 - far)].map(|(x, y)| (x * c - y * s, x * s + y * c)), 1.9, alpha);
+            };
+            arrow(9.0, pan[PAN_TO - PAN + way]);
+            if way % 2 == 0 {
+                arrow(8.6, pan[0]);
+                arrow(10.8, pan[if way % 4 == 0 { PAN_NS } else { PAN_WE } - PAN]);
+            }
+        }
     }
 
     /// How far a drawing gets from the hot spot in whole pixels: left, top, right, bottom.

@@ -1,6 +1,6 @@
 //! The motion: where the drawn cursor is, given where the real one is. No Windows code here.
 
-use crate::shape::{ALIAS, ARROW, DROP, HAND, HOLD, LOADER, SHAPES, TEXT, TICK};
+use crate::shape::{ALIAS, ARROW, DROP, HAND, HOLD, LOADER, PAN, SHAPES, TEXT, TICK};
 use std::f64::consts::TAU;
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -153,8 +153,9 @@ impl Glide {
         self.snap = if i.clicked { SNAP_SECS } else { self.snap - dt };
         if i.shape != self.shown {
             let grip = matches!((self.shown, i.shape), (HAND, HOLD) | (HOLD, HAND));
+            let swing = self.shown.min(i.shape) >= PAN;
             self.shown = i.shape;
-            self.droplet = if i.calm || grip { 0.0 } else { DROPLET_SECS };
+            self.droplet = if i.calm || grip || swing { 0.0 } else { DROPLET_SECS };
         }
         self.droplet -= dt;
         let shape = if self.droplet > 0.0 { DROP } else { self.shown };

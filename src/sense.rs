@@ -1,7 +1,7 @@
 //! What the badges report, and the click sounds.
 
 use crate::fx::Part;
-use crate::shape::{ALIAS, CELL, COLUMN, GRAB, HAND, HOLD, OPEN, ROW, ZOOM_IN, ZOOM_OUT};
+use crate::shape::{ALIAS, CELL, COLUMN, GRAB, HAND, HOLD, OPEN, PAN, PAN_NS, PAN_TO, PAN_WE, ROW, ZOOM_IN, ZOOM_OUT};
 use crate::{mic, settings};
 use std::ptr::null_mut;
 use std::sync::OnceLock;
@@ -293,17 +293,29 @@ pub fn click(material: usize) {
 
 /// Cursors that Chrome, Edge and apps made with them bring along. Windows has no such cursors and each
 /// browser numbers them differently, so they are known by their look: # dark, o light, ^ inverted, . empty, + in between.
-const FOREIGN: [(usize, &[&[u8]]); 10] = [
-    (ZOOM_IN, &MAGNIFIER_IN),
-    (ZOOM_OUT, &MAGNIFIER_OUT),
-    (OPEN, &OPEN_HAND),
-    (GRAB, &GRABBING_HAND),
-    (ALIAS, &LINK_ARROW),
-    (CELL, &FAT_CROSS),
-    (COLUMN, &COLUMNS),
-    (ROW, &ROWS),
-    (OPEN, &FIREFOX_OPEN_HAND),
-    (GRAB, &FIREFOX_GRABBING_HAND),
+/// The last number is how many quarter turns clockwise the picture is away from the cursor's.
+const FOREIGN: [(usize, &[&[u8]], u8); 21] = [
+    (ZOOM_IN, &MAGNIFIER_IN, 0),
+    (ZOOM_OUT, &MAGNIFIER_OUT, 0),
+    (OPEN, &OPEN_HAND, 0),
+    (GRAB, &GRABBING_HAND, 0),
+    (ALIAS, &LINK_ARROW, 0),
+    (CELL, &FAT_CROSS, 0),
+    (COLUMN, &COLUMNS, 0),
+    (ROW, &ROWS, 0),
+    (OPEN, &FIREFOX_OPEN_HAND, 0),
+    (GRAB, &FIREFOX_GRABBING_HAND, 0),
+    (PAN, &SCROLL_ANY, 0),
+    (PAN_NS, &SCROLL_BOTH, 0),
+    (PAN_WE, &SCROLL_BOTH, 1),
+    (PAN_TO, &SCROLL_UP, 0),
+    (PAN_TO + 1, &SCROLL_CORNER, 0),
+    (PAN_TO + 2, &SCROLL_UP, 1),
+    (PAN_TO + 3, &SCROLL_CORNER, 1),
+    (PAN_TO + 4, &SCROLL_UP, 2),
+    (PAN_TO + 5, &SCROLL_CORNER, 2),
+    (PAN_TO + 6, &SCROLL_UP, 3),
+    (PAN_TO + 7, &SCROLL_CORNER, 3),
 ];
 const GREY: u32 = 0x808080;
 const INVERTED: u32 = !GREY & 0xFFFFFF;
@@ -524,11 +536,112 @@ const FIREFOX_GRABBING_HAND: [&[u8]; 23] = [
     b"............#oooooo#..",
     b"............#oooooo#..",
 ];
+const SCROLL_ANY: [&[u8]; 27] = [
+    b"...........................",
+    b"...........................",
+    b"...........................",
+    b"...........................",
+    b"...........................",
+    b"............++####++.......",
+    b"..........+#+oooooo+#+.....",
+    b".........#+oooooooooo+#....",
+    b"........#oooooo##oooooo#...",
+    b".......#oooooo####oooooo#..",
+    b"......++ooooo######ooooo++.",
+    b"......#oooooooooooooooooo#.",
+    b".....++oooooooooooooooooo++",
+    b".....+oooo#oooooooooo#oooo+",
+    b".....#ooo##oooo##oooo##ooo#",
+    b".....#oo###ooo####ooo###oo#",
+    b".....#oo###ooo####ooo###oo#",
+    b".....#ooo##oooo##oooo##ooo#",
+    b".....+oooo#oooooooooo#oooo+",
+    b".....++oooooooooooooooooo++",
+    b"......#oooooooooooooooooo#.",
+    b"......++ooooo######ooooo++.",
+    b".......+oooooo####oooooo#..",
+    b"........#oooooo##oooooo#...",
+    b".........#+oooooooooo+#....",
+    b"..........+#+oooooo+#+.....",
+    b"............++####++.......",
+];
+const SCROLL_BOTH: [&[u8]; 27] = [
+    b"...........................",
+    b"...........................",
+    b"...........................",
+    b"...........................",
+    b"...........................",
+    b"............++####++.......",
+    b"..........+#+oooooo+#+.....",
+    b".........#+oooooooooo+#....",
+    b"........#oooooo##oooooo#...",
+    b".......#oooooo####oooooo#..",
+    b"......++ooooo######ooooo++.",
+    b"......#oooooooooooooooooo#.",
+    b".....++oooooooooooooooooo++",
+    b".....+oooooooooooooooooooo+",
+    b".....#ooooooooo##ooooooooo#",
+    b".....#oooooooo####oooooooo#",
+    b".....#oooooooo####oooooooo#",
+    b".....#ooooooooo##ooooooooo#",
+    b".....+oooooooooooooooooooo+",
+    b".....++oooooooooooooooooo++",
+    b"......#oooooooooooooooooo#.",
+    b"......++ooooo######ooooo++.",
+    b".......+oooooo####oooooo#..",
+    b"........#oooooo##oooooo#...",
+    b".........#+oooooooooo+#....",
+    b"..........+#+oooooo+#+.....",
+    b"............++####++.......",
+];
+const SCROLL_UP: [&[u8]; 19] = [
+    b".....................",
+    b".....................",
+    b".....................",
+    b".....................",
+    b".....................",
+    b".....................",
+    b"..............oooo...",
+    b".............oo##oo..",
+    b"............oo####oo.",
+    b"...........oo######oo",
+    b"...........o########o",
+    b"...........oooooooooo",
+    b".....................",
+    b"..............oooo...",
+    b".............oo##oo..",
+    b".............o####o..",
+    b".............o####o..",
+    b".............oo##oo..",
+    b"..............oooo...",
+];
+const SCROLL_CORNER: [&[u8]; 19] = [
+    b"........................",
+    b"........................",
+    b"........................",
+    b"........................",
+    b"........................",
+    b"........................",
+    b"........................",
+    b"........................",
+    b"................oooooooo",
+    b"................o######o",
+    b"................oo#####o",
+    b".................oo####o",
+    b"..................oo###o",
+    b"..............oooo.oo##o",
+    b".............oo##oo.oo#o",
+    b".............o####o..ooo",
+    b".............o####o.....",
+    b".............oo##oo.....",
+    b"..............oooo......",
+];
 
 /// How many of 32 by 32 pixels, drawn over mid grey, differ from one of the pictures above.
-fn differs(px: &[u32; 1024], picture: &[&[u8]]) -> usize {
+fn differs(px: &[u32; 1024], picture: &[&[u8]], turns: u8) -> usize {
     let wrong = |(i, p): (usize, &u32)| {
-        let want = picture.get(i / 32).and_then(|row| row.get(i % 32)).unwrap_or(&b'.');
+        let (x, y) = (0..turns).fold((i % 32, i / 32), |(x, y), _| (y, 31 - x));
+        let want = picture.get(y).and_then(|row| row.get(x)).unwrap_or(&b'.');
         let is = match p >> 8 & 255 {
             _ if p & 0xFFFFFF == INVERTED => b'^',
             0..64 => b'#',
@@ -542,15 +655,31 @@ fn differs(px: &[u32; 1024], picture: &[&[u8]]) -> usize {
 
 /// Which of our shapes a browser's cursor stands for.
 fn foreign(px: &[u32; 1024]) -> Option<usize> {
-    let best = FOREIGN.iter().map(|f| (differs(px, f.1), f.0)).min()?;
+    let mut all = FOREIGN.map(|f| (differs(px, f.1, f.2), f.0));
+    all.sort();
+    let [best, next, ..] = all;
     // ponytail: strict, so that nothing else is taken for one of these. At 300% scaling Windows blurs them too
     // much and the normal cursor stays; compare at the full size if someone misses them there.
-    (best.0 <= if matches!(best.1, OPEN | GRAB) { 44 } else { 24 }).then_some(best.1)
+    let most = match best.1 {
+        OPEN | GRAB => 44,
+        PAN..=PAN_WE => 72,
+        PAN_TO.. => 56,
+        _ => 24,
+    };
+    // the scrolling ones blur the most, but one of them is always far ahead, unlike for a mere dot
+    (best.0 <= most && (best.1 < PAN || next.0 >= best.0 + 12)).then_some(best.1)
 }
 
-/// Looks at a cursor that is not one of Windows' own.
+/// Windows' own set for scrolling with the wheel held, from number 32652 on. It is not in the documentation.
+const SCROLLING: [usize; 11] =
+    [PAN_NS, PAN_WE, PAN, PAN_TO, PAN_TO + 4, PAN_TO + 6, PAN_TO + 2, PAN_TO + 7, PAN_TO + 1, PAN_TO + 5, PAN_TO + 3];
+
+/// Looks at a cursor that is not one of the usual ones of Windows.
 pub fn stranger(cursor: HCURSOR) -> Option<usize> {
     unsafe {
+        if let Some(n) = (0..SCROLLING.len()).find(|n| LoadCursorW(null_mut(), (32652 + n) as _) == cursor) {
+            return Some(SCROLLING[n]);
+        }
         let mut info: BITMAPINFO = std::mem::zeroed();
         info.bmiHeader = BITMAPINFOHEADER { biSize: 40, biWidth: 32, biHeight: -32, biPlanes: 1, biBitCount: 32, ..std::mem::zeroed() };
         let mut bits = null_mut();
@@ -575,6 +704,20 @@ pub fn stranger(cursor: HCURSOR) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dot_is_no_scrolling_cursor() {
+        let drawn = |rows: std::ops::Range<usize>| -> [u32; 1024] {
+            std::array::from_fn(|i| match SCROLL_UP.get(i / 32).and_then(|row| row.get(i % 32)) {
+                Some(b'#') if rows.contains(&(i / 32)) => 0,
+                Some(b'o') if rows.contains(&(i / 32)) => 0xFFFFFF,
+                _ => GREY,
+            })
+        };
+        assert_eq!(foreign(&drawn(0..32)), Some(PAN_TO));
+        assert_eq!(foreign(&drawn(13..32)), None); // only its dot
+        assert_eq!(foreign(&drawn(0..0)), None);
+    }
 
     /// Checks against a real browser, at the sizes Windows scales cursors to. Run by hand:
     /// GLIDE_BROWSER="path to chrome.dll" cargo test foreign -- --ignored --nocapture
