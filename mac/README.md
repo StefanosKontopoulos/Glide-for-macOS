@@ -13,6 +13,7 @@ sh mac/build.sh release    # for both kinds of Mac, as a .dmg and a .zip
 - macOS brings the normal cursor back by itself when a program ends, so there is no second process to guard it.
 - macOS also brings the normal cursor back whenever another app or desktop comes to the front. A small guard thread notices
   and hides it again, within a thousandth of a second while Command or Control is held or fingers swipe.
+- Over the Dock macOS only listens to the Dock about the cursor. Glide takes that right over while the mouse is there.
 - "One window" puts a still picture of Glide on the real cursor, and that one does not glide.
 - The small panel is solid instead of glass, so that it reads well over any app.
 - The plus of a copy, the context menu arrow and cursors that apps draw themselves stay as they are.

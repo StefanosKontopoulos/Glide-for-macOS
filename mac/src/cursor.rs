@@ -121,6 +121,8 @@ pub struct System {
     /// The number of our own picture, while that is the real cursor.
     ours: Option<i32>,
     hidden: bool,
+    /// Over the Dock macOS shows the Dock's cursor and nobody else can hide it, unless they take that right over.
+    dock: bool,
     /// The app in front hides the cursor itself, as games and videos do.
     absent: bool,
     asked: f64,
@@ -150,6 +152,7 @@ impl System {
             shape: None,
             ours: None,
             hidden: false,
+            dock: false,
             absent: false,
             asked: 0.0,
             ask_at: 0.0,
@@ -165,6 +168,9 @@ impl System {
         #[cfg(feature = "demo")]
         if crate::demo::on() {
             return Some(crate::demo::now().shape);
+        }
+        if self.dock {
+            return Some(ARROW);
         }
         let seed = sys::cursor_seed();
         let clear = self.saved.as_ref().is_some_and(|s| s.2 == seed);
@@ -223,12 +229,33 @@ impl System {
         if self.hidden && sys::cursor_visible() == 0 {
             return;
         }
-        if self.hidden {
+        let slipped = self.hidden;
+        if slipped {
             sys::show_cursor();
         }
         sys::hide_cursor();
         self.hidden = true;
+        // it can look hidden for a moment before the Dock brings it back, so once it has slipped there is no need to look
+        if (slipped || !sys::goes()) && !self.dock && sys::over_the_dock() {
+            sys::show_cursor();
+            sys::dock_override(sys::connection(), true);
+            self.dock = true;
+            sys::hide_cursor();
+        }
         self.publish();
+    }
+
+    /// Gives the Dock its cursor back once the mouse has left it, or every other app would be stuck with it.
+    pub fn leave_the_dock(&mut self) {
+        if self.dock && !sys::over_the_dock() {
+            self.let_go_of_the_dock();
+        }
+    }
+
+    fn let_go_of_the_dock(&mut self) {
+        if std::mem::take(&mut self.dock) {
+            sys::dock_override(sys::connection(), false);
+        }
     }
 
     pub fn slipped(&self) -> bool {
@@ -241,6 +268,7 @@ impl System {
 
     pub fn show(&mut self) {
         self.doubt = None;
+        self.let_go_of_the_dock();
         self.put_back();
         if std::mem::take(&mut self.hidden) {
             sys::show_cursor();
@@ -252,6 +280,10 @@ impl System {
     /// taken back for a moment. For that moment the cursor has nothing on it, so there is never anything to see. `still` is
     /// for how long the mouse has not moved.
     pub fn absent(&mut self, now: f64, still: f64) -> bool {
+        if self.dock {
+            self.absent = false;
+            return false;
+        }
         if let Some(since) = self.doubt {
             // a busy Mac can take longer to answer, and only after a whole picture without the cursor it is surely gone
             if sys::cursor_visible() != 0 {

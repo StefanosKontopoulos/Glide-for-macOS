@@ -93,6 +93,40 @@ pub fn comes_back() -> bool {
     true
 }
 
+/// Whether the cursor is gone after it was hidden, see `comes_back`.
+pub fn goes() -> bool {
+    let start = std::time::Instant::now();
+    while cursor_visible() != 0 {
+        if start.elapsed().as_micros() > 1000 {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_micros(15));
+    }
+    true
+}
+
+/// Whether the mouse is over the Dock, or something else that belongs to it, such as Mission Control.
+pub fn over_the_dock() -> bool {
+    use objc2_foundation::{NSArray, NSDictionary, NSString, ns_string};
+    thread_local!(static LAST: std::cell::Cell<(isize, bool)> = const { std::cell::Cell::new((0, false)) });
+    unsafe extern "C" {
+        fn CGWindowListCopyWindowInfo(option: u32, relative: u32) -> *mut NSArray<NSDictionary<NSString, NSString>>;
+    }
+    const ONLY_THIS_ONE: u32 = 8;
+    let Some(mtm) = objc2::MainThreadMarker::new() else { return false };
+    let at = objc2_app_kit::NSEvent::mouseLocation();
+    let window = objc2_app_kit::NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(at, 0, mtm);
+    let (known, was) = LAST.get();
+    if window == known {
+        return was;
+    }
+    let all = unsafe { objc2::rc::Retained::from_raw(CGWindowListCopyWindowInfo(ONLY_THIS_ONE, window as u32)) };
+    let owner = all.and_then(|a| a.firstObject()).and_then(|w| w.objectForKey(ns_string!("kCGWindowOwnerName")));
+    let is = owner.is_some_and(|n| n.to_string() == "Dock");
+    LAST.set((window, is));
+    is
+}
+
 /// Which buttons are down, one bit for each.
 pub fn buttons() -> usize {
     #[cfg(feature = "demo")]
@@ -102,6 +136,7 @@ pub fn buttons() -> usize {
     objc2_app_kit::NSEvent::pressedMouseButtons()
 }
 
+private!(dock_override = SLSSetDockCursorOverride(a: i32, on: bool) -> i32, or -1);
 private!(cursor_scale = CGSGetCursorScale(a: i32, out: *mut f32) -> i32, or -1);
 private!(registered_cursor = CGSCopyRegisteredCursorImages(
     a: i32, name: *const c_char, size: *mut CGSize, hot: *mut CGPoint, frames: *mut usize, time: *mut f64, images: *mut Ref) -> i32, or -1);

@@ -768,6 +768,7 @@ impl App {
 
         // Anything we cannot draw faithfully keeps the normal cursor: the ones that apps made themselves, hidden ones in
         // games and videos, and when Glide is off.
+        self.cursor.leave_the_dock();
         let gone = self.cursor.absent(now, still);
         let shape = if self.hanging { Some(LOADER) } else { self.cursor.shape() };
         let shape = if gone { shape } else { self.grip.step(shape, buttons & 1 != 0) };
