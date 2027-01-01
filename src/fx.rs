@@ -154,8 +154,10 @@ fn droplet(out: &mut PixmapMut, k: &Skin, s: &Scene, (x, y): (f32, f32), v: (f32
             (x + px * cos - py * sin, y + px * sin + py * cos)
         })
         .collect();
+    if s.material == GLASS {
+        return bubble(out, s, (x, y), &edge, r);
+    }
     let [top, bottom, rim] = match s.material {
-        GLASS => [hex(0xFFFFFF, 0.85), hex(0xFFFFFF, 0.3), k.rim],
         METAL => [k.badge[0], k.badge[2], k.rim],
         CUSTOM => [k.liquid[0], shades(s.tint).body, shades(s.tint).line],
         CONTRAST => [k.badge[0], k.badge[0], k.text],
@@ -172,6 +174,37 @@ fn droplet(out: &mut PixmapMut, k: &Skin, s: &Scene, (x, y): (f32, f32), v: (f32
     if k.shine > 0.0 {
         disc(out, x - 0.28 * r, y - 0.3 * r, 0.24 * r, rgba(255, 255, 255, 0.4 + 0.5 * k.shine));
     }
+}
+
+/// A drop of the same glass as the cursor, see `Artist::draw`. So small that all of it is a lens.
+/// Made on a small canvas of its own, so the time it takes does not grow with the window.
+fn bubble(onto: &mut PixmapMut, s: &Scene, (x, y): (f32, f32), edge: &[(f32, f32)], r: f32) {
+    let half = edge.iter().fold(r, |far, p| far.max((p.0 - x).hypot(p.1 - y))).ceil() + 2.0 + s.u;
+    let (left, top, size) = ((x - half).floor(), (y - half).floor(), half as u32 * 2 + 2);
+    let (x, y) = (x - left, y - top);
+    let edge: Vec<_> = edge.iter().map(|p| (p.0 - left, p.1 - top)).collect();
+    let (Some(path), Some(mut inside), Some(mut small)) = (polygon(&edge), Mask::new(size, size), Pixmap::new(size, size)) else {
+        return;
+    };
+    let out = &mut small.as_mut();
+    let id = Transform::identity();
+    inside.fill_path(&path, FillRule::Winding, true, id);
+    let rough: Vec<_> = edge.iter().step_by(2).copied().collect(); // enough to bend by
+    let corner = (s.corner.0 + left, s.corner.1 + top);
+    let bent = s.behind.is_some_and(|b| glass(out, &rough, &inside, b, corner, r / 6.0));
+    let k = if bent { 0.4 } else { 1.0 };
+    let white = |a: f32| rgba(255, 255, 255, a);
+    let (from, to) = ((x - r, y - r), (x + r, y + r));
+    fill(out, Some(path.clone()), &gradient(from, to, &[(0.0, white(0.46 * k)), (0.5, white(0.16 * k)), (1.0, white(0.34 * k))]), None);
+    let line = |w: f32| Stroke { width: w, line_join: LineJoin::Round, ..Stroke::default() };
+    let rim = gradient(from, to, &[(0.0, white(1.0)), (0.35, white(0.45)), (0.62, white(0.25)), (1.0, white(0.95))]);
+    // a little smaller, so it stays inside without the slow mask
+    if let Some(within) = polygon(&edge.iter().map(|p| (x + (p.0 - x) * 0.9, y + (p.1 - y) * 0.9)).collect::<Vec<_>>()) {
+        out.stroke_path(&within, &rim, &line(0.21 * r), id, None);
+    }
+    out.stroke_path(&path, &solid(mix(rgba(22, 22, 26, 0.72), rgba(0, 0, 0, 0.45), s.tone)), &line(0.8 * s.u), id, None);
+    disc(out, x - 0.3 * r, y - 0.32 * r, 0.2 * r, white(0.9));
+    onto.draw_pixmap(left as i32, top as i32, small.as_ref(), &PixmapPaint::default(), id, None);
 }
 
 fn polygon(points: &[(f32, f32)]) -> Option<Path> {
@@ -907,14 +940,39 @@ mod tests {
                 let r = fx.bounds(u, now).unwrap();
                 let mut p = Pixmap::new(r.w as u32 + 2, r.h as u32 + 2).unwrap();
                 let dark = speed > 1000.0;
-                fx.draw(&mut p.as_mut(), &Scene { u, ..scene(m, dark as u8 as f32, (r.x - 1.0, r.y - 1.0)) }, now);
+                // something for the glass to bend
+                let (left, top) = ((r.x - 1.0) as i32, (r.y - 1.0) as i32);
+                let mut behind = Behind { x: left - 20, y: top - 40, w: 460, h: 300, px: vec![] };
+                behind.px = (0..460 * 300)
+                    .map(|i| match (i % 460 / 5 % 6, i / 460 / 5 % 5) {
+                        (_, 0) => 0xE8503A,
+                        (0, _) => 0x7FD0D6,
+                        _ => [0xFFF6F2, 0x20242C][dark as usize],
+                    })
+                    .collect();
+                let s = Scene { u, c: u, behind: Some(&behind), ..scene(m, dark as u8 as f32, (r.x - 1.0, r.y - 1.0)) };
+                fx.draw(&mut p.as_mut(), &s, now);
                 let (w, h) = (p.width(), p.height());
                 let seen = |x: u32, y: u32| p.pixel(x, y).unwrap().alpha() > 0;
                 assert!(!(0..w).any(|x| seen(x, 0) || seen(x, h - 1)) && !(0..h).any(|y| seen(0, y) || seen(w - 1, y)), "{m} leaks");
                 if u == 1.0 && speed < 3000.0 {
                     let (left, top) = (m as i32 * 460, dark as i32 * 300);
                     let mut back = Pixmap::new(460, 300).unwrap();
-                    back.fill(if dark { hex(0x20242C, 1.0) } else { hex(0xFFF6F2, 1.0) });
+                    for (to, c) in back.pixels_mut().iter_mut().zip(&behind.px) {
+                        *to = PremultipliedColorU8::from_rgba((c >> 16) as u8, (c >> 8) as u8, *c as u8, 255).unwrap();
+                    }
+                    let mut cursor = Pixmap::new(460, 300).unwrap();
+                    let look = crate::shape::Look {
+                        material: m,
+                        tint: 0x44FF44,
+                        scale: 1.0,
+                        time: 0.0,
+                        behind: Some(&behind),
+                        corner: (behind.x as f32, behind.y as f32),
+                        shadow: true,
+                    };
+                    crate::shape::Artist::new().draw(&mut cursor.as_mut(), &crate::glide::Glide::new(0.0, 0.0), (400.0, 60.0), &look);
+                    back.draw_pixmap(0, 0, cursor.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
                     back.draw_pixmap(20, 40, p.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
                     sheet.draw_pixmap(left, top, back.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
                 }

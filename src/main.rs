@@ -687,6 +687,13 @@ unsafe fn run() {
                 let late = tag.behind(g.x.x, g.y.x);
                 (area, near) = (with(area, (r.x, r.y)), with(near, (r.x + late.0, r.y + late.1)));
             }
+            // drops are glass too. What lies too far away for the magnifier is cut off below
+            if bend
+                && is(settings::DROPS)
+                && let Some(r) = effects.bounds(scale, now)
+            {
+                area = [area[0].min(r.x), area[1].min(r.y), area[2].max(r.x + r.w), area[3].max(r.y + r.h)];
+            }
             let area = area.map(|v| (v / 16.0).floor() as i32 * 16);
             // a faster mouse must not ask for a larger magnifier: each one costs a lot of memory
             let most = overlay::block((near[2] - near[0]).max(near[3] - near[1]) as i32 + 32).min(overlay::most()) - 16;
