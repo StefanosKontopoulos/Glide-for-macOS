@@ -1,0 +1,49 @@
+# Glide for macOS. The motion, the shapes, the materials and the badges are the same files that the Windows version
+# uses, in ../src. Everything that talks to the system is in src.
+[package]
+name = "glide-mac"
+version = "1.0.0"
+edition = "2024"
+default-run = "Glide"
+description = "A liquid glass mouse cursor for macOS that glides"
+license = "MIT"
+repository = "https://github.com/StefanosKontopoulos/Glide-for-macOS"
+publish = false
+
+[[bin]]
+name = "Glide"
+path = "src/main.rs"
+
+[[bin]]
+name = "GlidePanel"
+path = "src/panel.rs"
+
+[features]
+# a pretend mouse that follows a file, for trying things out without touching the real one (see src/demo.rs)
+demo = []
+
+[dependencies]
+tiny-skia = "0.12.0"
+ttf-parser = "0.25.1"
+tao = "0.38.1"
+wry = "0.58.3"
+objc2 = { version = "0.6.5", features = ["exception"] }
+block2 = "0.6.2"
+objc2-foundation = "0.3.2"
+objc2-app-kit = "0.3.2"
+objc2-quartz-core = "0.3.2"
+objc2-core-foundation = "0.3.2"
+objc2-core-graphics = "0.3.2"
+
+[profile.dev.package."*"]
+opt-level = 3
+
+# the drawing is ours and far too slow without this
+[profile.dev]
+opt-level = 2
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort" # macOS gives the normal cursor back by itself when a program ends
+strip = true
