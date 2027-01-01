@@ -76,7 +76,9 @@ fn pause(since: f64, period: f64, work: f64) -> Option<f64> {
         return None;
     }
     let left = period - since.rem_euclid(period);
-    Some(left - work - SPARE).filter(|p| *p > 0.0003)
+    // above 160 Hz that would eat most of the frame, and nothing would wait at all
+    let spare = SPARE.min(period * 0.4);
+    Some(left - work - spare).filter(|p| *p > 0.0003)
 }
 
 #[cfg(test)]
@@ -91,9 +93,10 @@ mod tests {
                 // Windows sometimes names a refresh that is long over or still to come
                 for since in [0.0f64, 0.0002, period * 0.9, period * 7.3, -period * 0.4] {
                     let left = period - since.rem_euclid(period);
+                    let spare = SPARE.min(period * 0.4);
                     match pause(since, period, work) {
-                        Some(p) => assert!(p > 0.0 && (left - p - work - SPARE).abs() < 1e-9),
-                        None => assert!(left - work - SPARE <= 0.0003 + 1e-9),
+                        Some(p) => assert!(p > 0.0 && (left - p - work - spare).abs() < 1e-9),
+                        None => assert!(left - work - spare <= 0.0003 + 1e-9),
                     }
                 }
             }

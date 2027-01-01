@@ -423,6 +423,8 @@ unsafe fn run() {
         let (mut snip, mut kept, mut grip) = (sense::Snip::default(), sense::Kept::default(), sense::Grip::default());
         // when the mouse last did something, how far the cursor has swollen, and how visible it is
         let (mut stirred, mut swell, mut fade, mut video) = ((0.0, (0, 0)), 0.0, 1.0f64, false);
+        // the swell the cursor window was last painted with: breathing repaints only when it moved
+        let mut swell_shown = -1.0f64;
 
         watch_for_games();
         loop {
@@ -675,13 +677,21 @@ unsafe fn run() {
                 && (scrolling || fading || !(state == seen && !clicked && g.at_rest() && tag.at_rest(g.x.x, g.y.x) && !effects.active()));
 
             // read a little further than the cursor reaches, more so when it is on its way somewhere
-            let ahead = (g.speed.min(7000.0) * 0.03) as f32 * scale + 24.0 * scale;
             let (x, y) = ((g.x.x as f32).min(at.x as f32), (g.y.x as f32).min(at.y as f32));
             let (x1, y1) = ((g.x.x as f32).max(at.x as f32), (g.y.x as f32).max(at.y as f32));
-            let mut area = [x - 20.0 * c - ahead, y - 20.0 * c - ahead, x1 + 40.0 * c + ahead, y1 + 45.0 * c + ahead];
-            // what the glass needs right now, without the part that is only for what comes next
-            let (gx, gy, edge) = (g.x.x as f32, g.y.x as f32, 24.0 * scale);
-            let mut near = [gx - 20.0 * c - edge, gy - 20.0 * c - edge, gx + 40.0 * c + edge, gy + 45.0 * c + edge];
+            let ahead = (g.speed.min(7000.0) * 0.03) as f32 * scale + 24.0 * scale;
+            // what the glass needs right now, without the part that is only for what comes next;
+            // without bent glass only the small patch that says light or dark is wanted
+            let (mut area, mut near) = if bend {
+                let (gx, gy, edge) = (g.x.x as f32, g.y.x as f32, 24.0 * scale);
+                (
+                    [x - 20.0 * c - ahead, y - 20.0 * c - ahead, x1 + 40.0 * c + ahead, y1 + 45.0 * c + ahead],
+                    [gx - 20.0 * c - edge, gy - 20.0 * c - edge, gx + 40.0 * c + edge, gy + 45.0 * c + edge],
+                )
+            } else {
+                let small = [g.x.x as f32 - 32.0 * c, g.y.x as f32 - 32.0 * c, g.x.x as f32 + 48.0 * c, g.y.x as f32 + 52.0 * c];
+                (small, small)
+            };
             if bend && let Some(r) = tag.bounds(scale, c) {
                 let with = |a: [f32; 4], (x, y): (f32, f32)| [a[0].min(x), a[1].min(y), a[2].max(x + r.w), a[3].max(y + r.h)];
                 let late = tag.behind(g.x.x, g.y.x);
@@ -699,8 +709,14 @@ unsafe fn run() {
             let most = overlay::block((near[2] - near[0]).max(near[3] - near[1]) as i32 + 32).min(overlay::most()) - 16;
             let (x0, x1) = overlay::fit((area[0], area[2]), (near[0] + near[2]) as i32 / 2, most);
             let (y0, y1) = overlay::fit((area[1], area[3]), (near[1] + near[3]) as i32 / 2, most);
-            // without glass it only has to tell light from dark
-            eye.look((x0, y0, x1 - x0 + 16, y1 - y0 + 16), moving, if bend { 4 } else { 60 });
+            // a new area is read at once. In the same one only a sliding page is in a hurry, and without glass it
+            // only has to tell light from dark
+            let pause = match (bend, scrolling) {
+                (true, true) => 4,
+                (true, false) => 16,
+                _ => 60,
+            };
+            eye.look((x0, y0, x1 - x0 + 16, y1 - y0 + 16), moving, pause);
 
             // at rest and nothing new: no redraw, just sleep until the mouse moves. The timeout
             // notices the shape changing under a still mouse.
@@ -722,6 +738,9 @@ unsafe fn run() {
             if swell < 0.0005 {
                 swell = 0.0;
             }
+            // rounded for display only, so a still breath is not repainted every frame
+            // (rounding the decay itself would stick at a nonzero fixed point)
+            let shown = (swell * 250.0).round() / 250.0;
             fade = if gone { (fade - dt * 2.0).max(0.0) } else { (fade + dt * 9.0).min(1.0) };
             cursor.opacity = (fade * 255.0) as u8;
             let c = scale * g.size.x as f32;
@@ -772,9 +791,11 @@ unsafe fn run() {
                     None => tag_window.hide(),
                 }
             }
-            let look = Look { material, tint, scale: c * (1.0 + swell as f32), time: now as f32, behind, corner: (0.0, 0.0), shadow: true };
+            let look = Look { material, tint, scale: c * (1.0 + shown as f32), time: now as f32, behind, corner: (0.0, 0.0), shadow: true };
             let native_now = on.is_some_and(|id| native.show(&mut artist, &g, look, (at.x, at.y), cursor.opacity, id));
             if native_now {
+                // the window is hidden here, so the next fallback frame must paint whatever the swell is
+                swell_shown = -1.0;
                 if hidden {
                     MagShowSystemCursor(1);
                     hidden = false;
@@ -785,10 +806,13 @@ unsafe fn run() {
                 let room = (g.size.x as f32 * 4.0).ceil() / 4.0 * scale;
                 let px = (SIZE * room).ceil() as i32;
                 let corner = ((g.x.x as f32 - ORIGIN * room).floor(), (g.y.x as f32 - ORIGIN * room).floor());
-                let look = Look { material, tint, scale: c * (1.0 + swell as f32), time: now as f32, behind, corner, shadow: true };
-                cursor.paint(corner.0 as i32, corner.1 as i32, px, px, |p| {
-                    artist.draw(p, &g, (g.x.x as f32 - corner.0, g.y.x as f32 - corner.1), &look)
-                });
+                let look = Look { material, tint, scale: c * (1.0 + shown as f32), time: now as f32, behind, corner, shadow: true };
+                if !resting || shown != swell_shown {
+                    swell_shown = shown;
+                    cursor.paint(corner.0 as i32, corner.1 as i32, px, px, |p| {
+                        artist.draw(p, &g, (g.x.x as f32 - corner.0, g.y.x as f32 - corner.1), &look)
+                    });
+                }
             }
             // where a click lands, while the cursor is still on its way there
             let behind = (at.x as f64 - g.x.x).hypot(at.y as f64 - g.y.x) as f32 / scale;

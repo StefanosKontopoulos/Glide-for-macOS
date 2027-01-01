@@ -95,8 +95,44 @@ fn users() -> Result<Vec<(String, bool)>> {
     Ok(users)
 }
 
+thread_local! {
+    /// pid -> (exe name, when asked): asking Windows per window and session, several times a second, is the expensive part.
+    /// shortcut: a pid reused within the few seconds an entry lives can show the old name; upgrade to creation-time checks if that ever matters
+    static NAMES: std::cell::RefCell<std::collections::HashMap<u32, (String, Instant)>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
 /// File name of a running program, such as "discord.exe". Empty when Windows will not say.
 pub fn program(pid: u32) -> String {
+    if pid != 0 {
+        let hit = NAMES.with(|n| {
+            let mut n = n.borrow_mut();
+            match n.get(&pid) {
+                Some((name, t)) if t.elapsed() < Duration::from_secs(5) => Some(name.clone()),
+                Some(_) => {
+                    n.remove(&pid);
+                    None
+                }
+                None => None,
+            }
+        });
+        if let Some(name) = hit {
+            return name;
+        }
+    }
+    let name = program_fresh(pid);
+    if pid != 0 && !name.is_empty() {
+        NAMES.with(|n| {
+            let mut n = n.borrow_mut();
+            if n.len() > 128 {
+                n.clear();
+            }
+            n.insert(pid, (name.clone(), Instant::now()));
+        });
+    }
+    name
+}
+
+fn program_fresh(pid: u32) -> String {
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if p.is_null() {
