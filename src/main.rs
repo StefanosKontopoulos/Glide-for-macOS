@@ -72,6 +72,9 @@ static ICON: AtomicIsize = AtomicIsize::new(0);
 static FOCUS_END: AtomicU64 = AtomicU64::new(0);
 static FOCUS_LEN: AtomicU64 = AtomicU64::new(1);
 
+/// Whether a game has the whole screen. See `watch_for_games`.
+static GAME: AtomicBool = AtomicBool::new(false);
+
 #[derive(Clone, Copy, PartialEq)]
 enum Place {
     Desktop,
@@ -378,6 +381,7 @@ unsafe fn run() {
         // when the mouse last did something, how far the cursor has swollen, and how visible it is
         let (mut stirred, mut swell, mut fade, mut video) = ((0.0, (0, 0)), 0.0, 1.0f64, false);
 
+        watch_for_games();
         loop {
             let mut msg: MSG = std::mem::zeroed();
             while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
@@ -774,10 +778,22 @@ unsafe fn cursor_shadow() -> bool {
     }
 }
 
+/// Windows can take long to answer this, 200 ms were seen while a hidden taskbar slid in, and the cursor must not wait
+/// for it. So it is asked beside the drawing.
+fn watch_for_games() {
+    std::thread::spawn(|| {
+        loop {
+            let mut state = 0;
+            let known = unsafe { SHQueryUserNotificationState(&mut state) } == 0;
+            GAME.store(known && state == QUNS_RUNNING_D3D_FULL_SCREEN, Relaxed);
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    });
+}
+
 unsafe fn place_of(at: POINT) -> Place {
     unsafe {
-        let mut state = 0;
-        if SHQueryUserNotificationState(&mut state) == 0 && state == QUNS_RUNNING_D3D_FULL_SCREEN {
+        if GAME.load(Relaxed) {
             return Place::Game;
         }
         // GetWindowBand is undocumented; if it ever goes away we just skip this check
