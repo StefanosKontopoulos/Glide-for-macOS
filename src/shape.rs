@@ -281,7 +281,22 @@ impl Behind {
         }
         (n > 0).then(|| sum / n)
     }
+
+    /// Brightness around a cursor at `x`, `y` that is in the picture itself, and a little late there. It can cover only
+    /// one of the three places at a time, so the middle one of them is right. `c` is pixels per design pixel.
+    pub fn beside(&self, x: f32, y: f32, c: f32) -> Option<u32> {
+        let at = |(dx, dy): (f32, f32)| self.brightness((x + dx * c) as i32, (y + dy * c) as i32, (SPOT * c) as i32 + 1);
+        let mut found = Vec::from_iter(BESIDE.into_iter().filter_map(at));
+        found.sort();
+        found.get(found.len() / 2).copied()
+    }
 }
+
+/// Above left, above right and below left of the tip, in design pixels. Below right is where badges are.
+const BESIDE: [(f32, f32); 3] = [(-26.0, -26.0), (28.0, -26.0), (-26.0, 32.0)];
+const SPOT: f32 = 14.0;
+/// All of them together, from the tip: left, top, right, bottom.
+pub const AROUND: [f32; 4] = [-26.0, -26.0, 42.0, 46.0];
 
 /// How wide the bending edge of the glass is, and how far it throws the picture, in design pixels.
 const BEVEL: f32 = 7.5;
@@ -802,6 +817,26 @@ mod tests {
             let near = |a: u8, shift: u32| a.abs_diff((tint >> shift) as u8) < 12;
             let same = p.pixels().iter().filter(|c| c.alpha() == 255 && near(c.red(), 16) && near(c.green(), 8) && near(c.blue(), 0));
             assert!(same.count() > 50, "there is hardly any {tint:06X} in it");
+        }
+    }
+
+    /// Wherever the picture still has the cursor, two of the three places beside it show what is behind.
+    #[test]
+    fn a_cursor_hides_only_one_place_beside_it() {
+        let mut artist = Artist::new();
+        for (material, s) in (0..6).flat_map(|m| (0..SHAPES).map(move |s| (m, s))) {
+            let mut g = Glide::new(0.0, 0.0);
+            g.blend = [Spring::default(); SHAPES];
+            g.blend[s].x = 1.0;
+            let mut p = Pixmap::new(SIZE as u32, SIZE as u32).unwrap();
+            artist.draw(&mut p.as_mut(), &g, (ORIGIN, ORIGIN), &look(material, 1.0));
+            // a white desktop, with the cursor black on it
+            let px = p.pixels().iter().map(|c| if c.alpha() > 60 { 0 } else { 0xFFFFFF }).collect();
+            let shot = Behind { x: 0, y: 0, w: SIZE as i32, h: SIZE as i32, px };
+            for (dx, dy) in (-6..=6).flat_map(|x| (-6..=6).map(move |y| (x as f32 * 5.0, y as f32 * 5.0))) {
+                let seen = shot.beside(ORIGIN + dx, ORIGIN + dy, 1.0).unwrap();
+                assert!(seen > 200, "shape {s} material {material} is in the way at {dx}, {dy}: {seen}");
+            }
         }
     }
 

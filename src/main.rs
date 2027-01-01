@@ -122,7 +122,7 @@ impl MenuGlass {
         let moving = self.bend && worn.is_some() && self.moved.is_some_and(|t| t.elapsed().as_millis() < 300);
         let near = (60.0 * c) as i32;
         let around = |r: i32| (at.x - r, at.y - r, 2 * r, 2 * r);
-        eye.look_bare(around(near + 100), moving); // some room for a mouse on the move
+        eye.look_bare(around(near + 100), moving, 4); // some room for a mouse on the move
         let serial = eye.serial();
         let behind = eye.latest();
         let fits = self.fits.filter(|f| worn.is_some_and(|w| w.1 == f.0)).map_or(c, |f| f.1);
@@ -513,7 +513,7 @@ unsafe fn run() {
                 bending = Some((out, ok == [true; 4]));
             }
             // when neither way works, the glass stays clear
-            let alone = eye.clean() || out && bending.is_some_and(|b| b.1);
+            let alone = bend_wanted && eye.clean() || out && bending.is_some_and(|b| b.1);
             let bend = bend_wanted && alone;
 
             // Anything we cannot draw faithfully keeps the normal cursor: app-made cursors, hidden
@@ -633,10 +633,17 @@ unsafe fn run() {
             let serial = eye.serial();
             let behind = eye.latest();
             let c = scale * g.size.x as f32; // pixels per design pixel, for the cursor
-            // when our own cursor is in the picture, look just beside its tip instead of under it
-            let (from, side) = if alone { (0.0, 24.0) } else { (-22.0, 14.0) };
-            let spot = |v: f64| (v + (from * c) as f64) as i32;
-            if let Some(b) = behind.brightness(spot(g.x.x), spot(g.y.x), (side * c) as i32 + 1) {
+            // when our own cursor is in the picture, look beside it instead of under it
+            let beside = AROUND.map(|v| v * c);
+            let (x, y) = (g.x.x as f32, g.y.x as f32);
+            let light = if alone {
+                behind.brightness(x as i32, y as i32, (24.0 * c) as i32 + 1)
+            } else {
+                let around =
+                    ((x + beside[0]) as i32, (y + beside[1]) as i32, (beside[2] - beside[0]) as i32, (beside[3] - beside[1]) as i32);
+                overlay::covers(&behind, around).then(|| behind.beside(x, y, c)).flatten()
+            };
+            if let Some(b) = light {
                 dark = b < if dark { 140 } else { 115 };
             }
 
@@ -691,7 +698,7 @@ unsafe fn run() {
             let (x1, y1) = ((g.x.x as f32).max(at.x as f32), (g.y.x as f32).max(at.y as f32));
             let ahead = (g.speed.min(7000.0) * 0.03) as f32 * scale + 24.0 * scale;
             // what the glass needs right now, without the part that is only for what comes next;
-            // without bent glass only the small patch that says light or dark is wanted
+            // without bent glass only the patch that says light or dark is wanted, with room for a mouse on the move
             let (mut area, mut near) = if bend {
                 let (gx, gy, edge) = (g.x.x as f32, g.y.x as f32, 24.0 * scale);
                 (
@@ -699,7 +706,9 @@ unsafe fn run() {
                     [gx - 20.0 * c - edge, gy - 20.0 * c - edge, gx + 40.0 * c + edge, gy + 45.0 * c + edge],
                 )
             } else {
-                let small = [g.x.x as f32 - 32.0 * c, g.y.x as f32 - 32.0 * c, g.x.x as f32 + 48.0 * c, g.y.x as f32 + 52.0 * c];
+                let room = 40.0 * scale;
+                let (gx, gy) = (g.x.x as f32, g.y.x as f32);
+                let small = [gx + beside[0] - room, gy + beside[1] - room, gx + beside[2] + room, gy + beside[3] + room];
                 (small, small)
             };
             if bend && let Some(r) = tag.bounds(scale, c) {
@@ -726,7 +735,12 @@ unsafe fn run() {
                 (true, false) => 16,
                 _ => 60,
             };
-            eye.look((x0, y0, x1 - x0 + 16, y1 - y0 + 16), moving, pause);
+            let area = (x0, y0, x1 - x0 + 16, y1 - y0 + 16);
+            if bend_wanted {
+                eye.look(area, moving, pause);
+            } else {
+                eye.look_bare(area, moving, pause);
+            }
 
             // at rest and nothing new: no redraw, just sleep until the mouse moves. The timeout
             // notices the shape changing under a still mouse.

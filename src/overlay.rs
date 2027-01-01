@@ -167,9 +167,8 @@ impl Eye {
         std::thread::spawn(move || unsafe {
             let ours = ours.map(|w| w as HWND);
             MagInitialize();
-            let lens = Vec::from_iter(magnifier(ours, block(0).min(most())));
             _ = ready.send(());
-            watch(&theirs, ours, lens)
+            watch(&theirs, ours)
         });
         // the magnifier only gives pictures to the first thread that starts it, so nobody may go before
         _ = started.recv();
@@ -180,9 +179,9 @@ impl Eye {
         self.ask(Want { on: true, moving, bare: false, pause, area });
     }
 
-    /// For when our windows are hidden: also sees Windows' own menus.
-    pub fn look_bare(&self, area: (i32, i32, i32, i32), moving: bool) {
-        self.ask(Want { on: true, moving, bare: true, pause: 4, area });
+    /// Without the magnifier, and so without its memory. Sees our own windows too, and Windows' own menus.
+    pub fn look_bare(&self, area: (i32, i32, i32, i32), moving: bool, pause: u32) {
+        self.ask(Want { on: true, moving, bare: true, pause, area });
     }
 
     fn ask(&self, want: Want) {
@@ -290,8 +289,9 @@ unsafe fn rest(asked: HANDLE, pause: u32) {
     }
 }
 
-unsafe fn watch(s: &Shared, ours: [HWND; 4], mut lenses: Vec<Lens>) {
+unsafe fn watch(s: &Shared, ours: [HWND; 4]) {
     unsafe {
+        let mut lenses = vec![]; // none before glass has to bend something: the first one takes over 10 MB
         let mut canvas = Canvas::new();
         let mut last = Arc::new(Behind::default());
         let mut retry = Instant::now();
