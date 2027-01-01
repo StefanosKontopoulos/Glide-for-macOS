@@ -540,6 +540,10 @@ impl Artist {
             METAL => rgba(244, 247, 250, 1.0),
             INK => mix(rgba(74, 20, 46, 1.0), rgba(255, 255, 255, 1.0), t),
             CLAY => rgba(255, 226, 207, 1.0),
+            CUSTOM => {
+                let s = shades(look.tint);
+                if s.deep { s.shade } else { s.light }
+            }
             CONTRAST => mix(rgba(0, 0, 0, 1.0), rgba(255, 255, 255, 1.0), t),
             _ => mix(rgba(255, 255, 255, 0.9), rgba(22, 22, 26, 0.8), t),
         };
