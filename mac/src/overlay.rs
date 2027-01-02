@@ -254,6 +254,8 @@ pub struct Overlay {
     left_out: bool,
     /// The point it was opened for last.
     opened: (f64, f64),
+    /// When a window was last put on the screen.
+    since: f64,
 }
 
 impl Overlay {
@@ -268,6 +270,7 @@ impl Overlay {
             colors: None,
             left_out: false,
             opened: (-1.0, -1.0),
+            since: 0.0,
         };
         new.find_screens(mtm);
         new
@@ -297,12 +300,22 @@ impl Overlay {
             let wanted = s.touches(x, y, 0.1, 0.1) || s.panes.iter().any(|p| p.visible);
             if wanted != s.visible {
                 s.visible = wanted;
-                if wanted { s.window.orderFrontRegardless() } else { s.window.orderOut(None) }
+                if wanted {
+                    s.window.orderFrontRegardless();
+                    self.since = sys::now();
+                } else {
+                    s.window.orderOut(None);
+                }
             }
             if let Some(light) = s.light.as_ref().filter(|_| wanted) {
                 light.setPosition(s.inside(x + PATCH * 0.3, y + PATCH * 0.4));
             }
         }
+    }
+
+    /// Long enough ago for macOS to have done it. It takes about one picture, and a busy Mac a few more.
+    pub fn settled(&self, now: f64) -> bool {
+        now - self.since > 0.25
     }
 
     /// Whether the cursor can really be seen: macOS has its window on the screen, and the picture is in it.
@@ -318,6 +331,7 @@ impl Overlay {
 
     /// Takes the windows away and puts them there again, on the desktop that is in front now.
     pub fn open_again(&mut self) {
+        self.since = sys::now();
         for s in self.stages.iter().filter(|s| s.visible) {
             s.window.orderOut(None);
             s.window.orderFrontRegardless();

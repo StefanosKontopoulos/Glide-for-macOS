@@ -573,7 +573,7 @@ impl App {
     /// The normal cursor may only be hidden while ours can be seen. Now and then this asks macOS whether that is so, and if
     /// not it opens the window again, then makes a new one, and then gives the normal cursor back for a while.
     fn check(&mut self, now: f64) -> bool {
-        if now - self.lost.1 < 0.3 {
+        if now - self.lost.1 < 0.3 || !self.overlay.settled(now) {
             return true;
         }
         self.lost.1 = now;

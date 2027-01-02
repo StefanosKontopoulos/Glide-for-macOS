@@ -2,7 +2,7 @@
 # uses, in ../src. Everything that talks to the system is in src.
 [package]
 name = "glide-mac"
-version = "1.0.3"
+version = "1.0.4"
 edition = "2024"
 default-run = "Glide"
 description = "A liquid glass mouse cursor for macOS that glides"
