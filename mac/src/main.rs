@@ -48,7 +48,6 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use sys::Ref;
 use tiny_skia::Pixmap;
-pub use update::RELEASES;
 
 /// The guard is a thread of its own that only reads three numbers, so that everything else can sleep while nothing moves.
 static GUARDING: AtomicBool = AtomicBool::new(false);
@@ -354,6 +353,14 @@ fn main() {
     changed();
     if first_time && !quiet {
         panel("window");
+    }
+    if std::env::args().any(|a| a == "--updated") {
+        // the window was open before the update, and the old one leaves in a moment
+        std::thread::spawn(|| {
+            let wait = std::time::Duration::from_millis(200);
+            (0..50).take_while(|_| post::say(post::PANEL, "ping").is_some()).for_each(|_| std::thread::sleep(wait));
+            panel("window");
+        });
     }
     app.run();
 }
@@ -1078,7 +1085,7 @@ fn ask_for_news() {
         unsafe extern "C" fn found(_: *mut c_void) {
             NEWER.set(FOUND.lock().ok().and_then(|f| f.clone()));
         }
-        let news = update::check();
+        let news = update::look().flatten();
         if let Ok(mut found) = FOUND.lock() {
             *found = news;
         }

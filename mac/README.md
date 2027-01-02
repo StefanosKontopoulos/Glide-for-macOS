@@ -18,7 +18,8 @@ sh mac/build.sh release    # for both kinds of Mac, as a .dmg and a .zip
 - The small panel is solid instead of glass, so that it reads well over any app.
 - The plus of a copy, the context menu arrow and cursors that apps draw themselves stay as they are.
 - The cursors for scrolling with the wheel pressed are not recognised.
-- New versions of the Mac app are announced, but never downloaded.
+- **Update** replaces the app with the newest release of this repository, after comparing it with the published checksum. If
+  the new one does not start, the old one comes back.
 
 To take in a new version of the original:
 
@@ -39,6 +40,6 @@ git merge upstream/master
 | `src/menu.rs` | icon, menu, shortcuts |
 | `src/sense.rs`, `src/mic.rs` | what the badges report |
 | `src/panel.rs`, `src/page.rs` | the panel and the settings window |
-| `src/sys.rs`, `src/post.rs`, `src/update.rs` | calls to macOS, the two programs talking, news |
+| `src/sys.rs`, `src/post.rs`, `src/update.rs`, `src/install.rs` | calls to macOS, the two programs talking, updates |
 | `src/demo.rs` | a pretend mouse for testing (`--features demo`) |
 | `examples/film.rs` | draws the film in the README |

@@ -29,7 +29,8 @@ unsafe extern "C" {
 static mut ANSWER: Option<fn(&str) -> String> = None;
 
 unsafe fn text(data: Ref) -> String {
-    if data.is_null() {
+    // an empty one has no address at all
+    if data.is_null() || unsafe { CFDataGetLength(data) } < 1 {
         return String::new();
     }
     let bytes = unsafe { std::slice::from_raw_parts(CFDataGetBytePtr(data), CFDataGetLength(data).max(0) as usize) };

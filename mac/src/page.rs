@@ -3,7 +3,7 @@
 
 const PAGE: &str = include_str!("../../ui/panel.html");
 
-const CHANGES: [(&str, &str); 24] = [
+const CHANGES: [(&str, &str); 26] = [
     // words
     ("look:['Windows','Light','Dark']", "look:['System','Light','Dark']"),
     ("Ctrl + Alt + G", "⌃ ⌥ G"),
@@ -13,9 +13,20 @@ const CHANGES: [(&str, &str); 24] = [
     ("Start with Windows", "Open at login"),
     ("'Muted in Windows or in a call'", "'Muted on your Mac or in a call'"),
     ("Onest,\"Segoe UI\",sans-serif", "Onest,-apple-system,sans-serif"),
-    // a newer version is only announced, see update.rs
-    ("tell('Glide '+v+' is ready','Update')", "tell('Glide '+v+' is out','What’s new')"),
-    ("b.onclick=()=>{tell('Updating. Glide restarts by itself.','');send('update')}", "b.onclick=()=>send('update')"),
+    // updates: a button that looks for one now, and the way by hand when one did not work, see install.rs
+    (
+        "<label class=\"row\"><span>Look for updates<small id=\"version\"></small></span>",
+        "<div class=\"row\"><span>Updates<small id=\"version\" role=\"status\"></small></span><button class=\"pill quiet\" id=\"look\">Check now</button></div><label class=\"row\"><span>Look for updates by itself<small>Once a day, and when you open Glide</small></span>",
+    ),
+    ("say('version','You have '+st.version)", "say('version',known||'You have '+st.version)"),
+    (
+        "const news=v=>v==='failed'?tell('The update did not work','Try again'):tell('Glide '+v+' is ready','Update');",
+        "let known='',pressed=0;\nconst news=v=>{const own=pressed;pressed=0;if($('look'))$('look').disabled=false;if(v==='none')known=own?'You have '+st.version+', the newest':'';else if(v==='offline')known=own?'GitHub did not answer. Try again later':'';else if(v==='failed')tell('The update did not work','Download it');else{known='You have '+st.version+', and '+v+' is ready';tell('Glide '+v+' is ready','Update')}sync()};\nif($('look'))$('look').onclick=()=>{pressed=1;known='Looking…';$('look').disabled=true;sync();send('check')};",
+    ),
+    (
+        "b.onclick=()=>{tell('Updating. Glide restarts by itself.','');send('update')}",
+        "b.onclick=()=>{if(b.textContent==='Update'){tell('Updating. Glide restarts by itself.','');if($('look'))$('look').disabled=true}send('update')}",
+    ),
     // macOS draws the buttons, the frame and the corners of the window
     ("<button class=\"icon\" data-send=\"win min\" aria-label=\"Minimise\">", "<button class=\"icon\" hidden>"),
     ("<button class=\"icon\" data-send=\"win max\" aria-label=\"Maximise\">", "<button class=\"icon\" hidden>"),
@@ -56,7 +67,10 @@ const CHANGES: [(&str, &str); 24] = [
         ".tile,.pill,.icon,.step button{transition:transform .14s var(--ease)}.tile:active{transform:scale(.97)}",
     ),
     // room for the three buttons of macOS
-    ("/* the app itself */", "/* the app itself */\n#grab{padding-left:96px}.new .pill{white-space:nowrap}"),
+    (
+        "/* the app itself */",
+        "/* the app itself */\n#grab{padding-left:96px}.new .pill,#look{white-space:nowrap}#look:disabled{opacity:.5}",
+    ),
 ];
 
 /// The page in the right colours from the first moment on.

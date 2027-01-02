@@ -5,6 +5,7 @@
 #[cfg(feature = "demo")]
 #[allow(dead_code)]
 mod demo;
+mod install;
 mod page;
 mod post;
 #[allow(dead_code)] // the cursor uses the rest
@@ -22,6 +23,7 @@ use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSString, NSURL, ns_string};
 use settings::{KEYS, get, is};
 use std::borrow::Cow;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tao::dpi::LogicalSize;
@@ -38,6 +40,9 @@ const SIDE: f64 = 14.0;
 const TOP: f64 = 6.0;
 /// How long it waits, hidden, before leaving.
 const STAY: Duration = Duration::from_secs(30);
+
+/// A newer version is being put in place, so this is no time to leave.
+static UPDATING: AtomicBool = AtomicBool::new(false);
 
 static MAIL: OnceLock<Mutex<EventLoopProxy<String>>> = OnceLock::new();
 
@@ -330,7 +335,7 @@ fn main() {
     // a view must go before its window, and fields of a tuple leave from left to right
     let (mut small, mut big) = (None::<(WebView, Window)>, None::<(WebView, Window)>);
     let (mut at, mut tall) = ((-1.0, 0.0), 372.0);
-    let (mut open_now, mut ready, mut count) = (false, false, 0);
+    let (mut open_now, mut ready, mut count, mut failed) = (false, false, 0, false);
     let (mut changed, mut looked, mut told) = (Instant::now(), Instant::now(), String::new());
     events.run(move |event, target, flow| {
         let (mut close, mut fresh) = (false, false);
@@ -342,9 +347,12 @@ fn main() {
             }
             Event::WindowEvent { event: WindowEvent::CloseRequested, window_id, .. } => {
                 close = small.as_ref().is_some_and(|s| s.1.id() == window_id);
-                if !close {
-                    *flow = ControlFlow::Exit;
-                    return;
+                if let (false, Some((_, window))) = (close, &big) {
+                    if !UPDATING.load(Relaxed) {
+                        *flow = ControlFlow::Exit;
+                        return;
+                    }
+                    window.set_visible(false);
                 }
             }
             // clicked somewhere else
@@ -404,19 +412,38 @@ fn main() {
                     "close" => close = true,
                     "check" => {
                         _ = std::thread::spawn(|| {
-                            if let Some(version) = update::check() {
-                                mail(&format!("news {version}"));
-                            }
+                            let news = update::look().map_or("offline".into(), |n| n.unwrap_or("none".into()));
+                            mail(&format!("news {news}"));
                         })
                     }
                     "news" => {
-                        // a version number, nothing that could end the string
-                        let news: String = rest.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect();
+                        // a version number or one word, nothing that could end the string
+                        let news: String = rest.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.').collect();
+                        failed = news == "failed";
                         for (view, _) in small.iter().chain(&big) {
                             _ = view.evaluate_script(&format!("news('{news}')"));
                         }
                     }
-                    "update" => open(update::RELEASES),
+                    // it did not work the last time, so by hand
+                    "update" if failed => open(&format!("{}/latest", update::RELEASES)),
+                    "update" if !UPDATING.swap(true, Relaxed) => {
+                        let window = big.is_some();
+                        _ = std::thread::spawn(move || {
+                            let done = install::install(window);
+                            UPDATING.store(false, Relaxed);
+                            match done {
+                                Ok(()) => mail("leave"),
+                                Err(why) => {
+                                    sys::note(&format!("the update did not work: {why}"));
+                                    mail("news failed");
+                                }
+                            }
+                        })
+                    }
+                    "leave" => {
+                        *flow = ControlFlow::Exit;
+                        return;
+                    }
                     "drop" => pick_a_color(),
                     "dropped" => {
                         let color: String = rest.chars().filter(|c| c.is_ascii_hexdigit() || *c == '#').collect();
@@ -428,13 +455,15 @@ fn main() {
                     "win" => match (rest, &big) {
                         ("ready", _) => fresh = true,
                         ("drag", Some((_, window))) => _ = window.drag_window(),
-                        ("close", _) => {
+                        ("close", _) if !UPDATING.load(Relaxed) => {
                             *flow = ControlFlow::Exit;
                             return;
                         }
                         ("max", Some((_, window))) => real(window).performZoom(None),
                         _ => {}
                     },
+                    // the cursor says this as well when it leaves, and during an update it is about to come back
+                    "quit" if UPDATING.load(Relaxed) => {}
                     "quit" => {
                         tell("quit");
                         *flow = ControlFlow::Exit;
@@ -475,7 +504,7 @@ fn main() {
         let small_shown = small.as_ref().is_some_and(|s| s.1.is_visible());
         if big.as_ref().is_some_and(|b| b.1.is_visible() || b.1.is_minimized()) {
             changed = changed.max(looked);
-        } else if !small_shown && changed.elapsed() > STAY {
+        } else if !small_shown && changed.elapsed() > STAY && !UPDATING.load(Relaxed) {
             *flow = ControlFlow::Exit;
             return;
         }

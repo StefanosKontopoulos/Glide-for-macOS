@@ -5,7 +5,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::*;
-use objc2_foundation::{NSNotification, NSObjectProtocol, NSString, NSURL, ns_string};
+use objc2_foundation::{NSNotification, NSObjectProtocol, NSString, ns_string};
 use settings::get;
 use std::cell::{Cell, OnceCell};
 use std::ffi::c_void;
@@ -230,7 +230,7 @@ fn build(hand: &Hand, mtm: MainThreadMarker) -> Retained<NSMenu> {
     // names the shortcut only when it works
     let key = |switch: usize, key: &'static str| if is(settings::SHORTCUTS) && is(switch) { key } else { "" };
     if let Some(version) = crate::newer() {
-        add(&menu, &format!("Glide {version} is out…"), NEWER, false, "");
+        add(&menu, &format!("Update to Glide {version}…"), NEWER, false, "");
         line();
     }
     add(&menu, "Glide cursor", TOGGLE, is(settings::ON), key(settings::KEY_GLIDE, "g"));
@@ -270,18 +270,12 @@ fn picked(what: isize) {
         TOGGLE => crate::toggle(),
         FOCUS => _ = with(App::flip_focus),
         CONTRAST => crate::change(settings::CONTRAST, !is(settings::CONTRAST) as u32),
-        NEWER => open_page(crate::RELEASES),
+        NEWER => crate::panel("open"),
         QUIT => crate::quit(),
         p if p >= PERCENT => crate::change(settings::SIZE, (p - PERCENT) as u32),
         p if p >= MATERIAL => crate::change(settings::MATERIAL, (p - MATERIAL) as u32),
         p if p >= FEEL => crate::change(settings::FEEL, (p - FEEL) as u32),
         _ => {}
-    }
-}
-
-fn open_page(url: &str) {
-    if let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) {
-        NSWorkspace::sharedWorkspace().openURL(&url);
     }
 }
 

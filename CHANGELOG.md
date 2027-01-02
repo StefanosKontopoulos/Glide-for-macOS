@@ -3,6 +3,12 @@
 What is new for the people who use Glide for macOS. The numbers are its own; each release says which version of
 [the original](https://github.com/fr4gout/glide) is in it.
 
+## 1.0.3
+
+- **Update** in the panel and in the app window puts the newest version in place and opens Glide again. Before, it only
+  opened the download page
+- **Check now** under App looks for a new version right away
+
 ## 1.0.2
 
 - The cursor no longer gets lost, as it could in a full-screen app: whenever Glide cannot be seen, it comes back by itself

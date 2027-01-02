@@ -9,7 +9,8 @@ Only the [latest release](https://github.com/StefanosKontopoulos/Glide-for-macOS
 
 - It runs as you, without administrator rights, and needs no permission. Accessibility is optional.
 - It never reads the screen, which keys you press, or what you copy.
-- It only ever asks `github.com` for one thing: the number of the newest version. It never downloads or runs anything.
+- It only ever talks to `github.com`: for the number of the newest version, and for that version after you pressed **Update**.
+  It installs nothing that differs from the checksum published with the release.
 - Every release is built by GitHub from the code in this repository, with a signed record of that
   (`gh attestation verify Glide-*.dmg --repo StefanosKontopoulos/Glide-for-macOS`).
 

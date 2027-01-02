@@ -92,6 +92,9 @@ About 20 MB of memory. Measured on an M6 at 120 Hz.
 **You need** macOS 14 or later, on Apple silicon or Intel. It was made and tested on macOS 27 with Apple silicon. Reports from
 other Macs are very welcome.
 
+**To update,** press **Update** in the panel when there is a new version, or **Check now** in the app window under App. Your
+settings stay. If you allowed Accessibility, macOS may ask for it again. Versions up to 1.0.2 have to be replaced by hand once.
+
 **To remove it,** quit Glide and delete it from Applications, and `~/Library/Application Support/Glide` with your settings.
 
 ## Use
@@ -122,7 +125,7 @@ Nothing about you leaves your Mac, and Glide needs no permission.
 - **Microphone:** Glide never listens to it. It only asks macOS whether it is in use, and whether it is muted.
 - **Accessibility** is optional, and only for the "Muted" badge to find the mute button of call apps.
 - **Internet:** once a day, and when you open the panel, Glide asks GitHub if there is a newer version. You can turn this off
-  under App. It never downloads or installs anything by itself.
+  under App. It only downloads one after you press **Update**, and only from this page.
 - **Log:** if Glide ever had to bring a lost cursor back, a line with the time and the reason is in `~/Library/Logs/Glide.log`. It
   stays on your Mac.
 
