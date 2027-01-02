@@ -66,6 +66,28 @@ struct Print {
 
 const SIDE: usize = 24;
 
+/// The size of the cursor with nothing on it: a shape that nobody else has, so that it is known when it is seen again.
+const CLEAR: (u32, u32) = (7, 5);
+
+/// Whether this is the cursor with nothing on it that we put there ourselves. Apps have see-through ones of their own.
+fn is_clear(px: &[u8], size: CGSize) -> bool {
+    (size.width / size.height - CLEAR.0 as f64 / CLEAR.1 as f64).abs() < 0.05 && px.iter().all(|p| *p == 0)
+}
+
+/// What macOS shows now, small enough to compare, and its real size.
+fn current() -> Option<(Vec<u8>, CGSize)> {
+    #[allow(deprecated)]
+    let image = NSCursor::currentSystemCursor()?.image();
+    let size = image.size();
+    let picture = unsafe { image.CGImageForProposedRect_context_hints(std::ptr::null_mut(), None, None) }?;
+    let picture = std::mem::ManuallyDrop::new(Image(&*picture as *const _ as Ref));
+    Some((picture.small(SIDE), size))
+}
+
+fn clear_is_on() -> bool {
+    current().is_some_and(|(px, size)| is_clear(&px, size))
+}
+
 /// How different two are: 0 is the same, and above 9 it is something else. macOS 27 shows some of its cursors white that
 /// it has in its books as black, and people can choose colours of their own, so a cursor that only differs in those counts
 /// as nearly the same.
@@ -144,7 +166,7 @@ impl System {
         let yes = NSNumber::new_bool(true);
         sys::set_property(me, me, Retained::as_ptr(&NSString::from_str("SetsCursorInBackground")) as Ref, Retained::as_ptr(&yes) as Ref);
         let prints = KNOWN.iter().flat_map(|k| registered(k.0, k.1)).collect();
-        let nothing = Pixmap::new(4, 4).and_then(|p| picture(&p, 1.0));
+        let nothing = Pixmap::new(CLEAR.0, CLEAR.1).and_then(|p| picture(&p, 1.0));
         let clear = nothing.map(|i| NSCursor::initWithImage_hotSpot(NSCursor::alloc(), &i, CGPoint { x: 0.0, y: 0.0 }));
         System {
             prints,
@@ -173,8 +195,8 @@ impl System {
             return Some(ARROW);
         }
         let seed = sys::cursor_seed();
-        let clear = self.saved.as_ref().is_some_and(|s| s.2 == seed);
-        if seed != self.seed && Some(seed) != self.ours && !clear {
+        // while the clear one is there for a moment, the last answer still holds
+        if seed != self.seed && Some(seed) != self.ours && self.saved.is_none() {
             self.ours = None;
             (self.seed, self.shape) = (seed, self.recognise());
         }
@@ -196,12 +218,13 @@ impl System {
     }
 
     fn recognise(&mut self) -> Option<usize> {
-        #[allow(deprecated)]
-        let image = NSCursor::currentSystemCursor()?.image();
-        let size = image.size();
-        let picture = unsafe { image.CGImageForProposedRect_context_hints(std::ptr::null_mut(), None, None) }?;
-        let picture = std::mem::ManuallyDrop::new(Image(&*picture as *const _ as Ref));
-        let px = picture.small(SIDE);
+        let (px, size) = current()?;
+        if is_clear(&px, size) {
+            // ours was left behind, and until an app asks for another one there would be nothing to see at all
+            sys::note("the clear cursor was left behind");
+            NSCursor::arrowCursor().set();
+            return Some(ARROW);
+        }
         if let Some(found) = self.closest(&px, size) {
             return found;
         }
@@ -322,6 +345,8 @@ impl System {
         #[allow(deprecated)]
         let (Some(clear), Some(theirs)) = (&self.clear, NSCursor::currentSystemCursor()) else { return false };
         let before = sys::cursor_seed();
+        // never remember our own as the one to give back
+        let theirs = if clear_is_on() { NSCursor::arrowCursor() } else { theirs };
         clear.set();
         self.saved = Some((theirs, before, sys::cursor_seed()));
         true
@@ -330,7 +355,12 @@ impl System {
     /// Gives the app its cursor back, unless it has asked for another one since.
     fn put_back(&mut self) {
         let Some((theirs, before, clear)) = self.saved.take() else { return };
-        if sys::cursor_seed() == clear {
+        // macOS does not always count, and a clear one that stays is a cursor nobody can find, so the last word has a look
+        let same = sys::cursor_seed() == clear;
+        if same || clear_is_on() {
+            if !same {
+                sys::note("the number moved on, but the clear cursor was still there");
+            }
             theirs.set();
             // the same one as before, so there is nothing new to look at
             if self.seed == before {
@@ -387,6 +417,45 @@ pub fn hanging() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn our_clear_cursor_is_known_again() {
+        let size = |width, height| CGSize { width, height };
+        let (nothing, something) = (vec![0; SIDE * SIDE * 4], vec![9; SIDE * SIDE * 4]);
+        assert!(is_clear(&nothing, size(7.0, 5.0)) && is_clear(&nothing, size(14.0, 10.0)));
+        assert!(!is_clear(&nothing, size(16.0, 16.0)) && !is_clear(&nothing, size(1.0, 1.0)), "an app hides it on purpose");
+        assert!(!is_clear(&something, size(7.0, 5.0)));
+    }
+
+    /// Touches the real cursor for less than a thousandth of a second: cargo test clear_cursor -- --ignored
+    #[test]
+    #[ignore]
+    fn a_clear_cursor_never_stays() {
+        unsafe extern "C" {
+            fn NSApplicationLoad() -> bool;
+        }
+        unsafe { NSApplicationLoad() }; // there is no arrow before this
+        NSCursor::arrowCursor();
+        let mut system = System::new();
+        assert!(system.see_through());
+        let was_clear = clear_is_on();
+        if let Some(saved) = &mut system.saved {
+            saved.2 -= 1; // as if macOS had counted on by itself
+        }
+        system.put_back();
+        let back = !clear_is_on();
+        // and left behind by a Glide that was killed in that very moment
+        if let Some(clear) = &system.clear {
+            clear.set();
+        }
+        let left = clear_is_on();
+        system.seed = -1;
+        let shape = system.shape();
+        let found = !clear_is_on();
+        NSCursor::arrowCursor().set();
+        assert!(was_clear && back, "{was_clear} {back}");
+        assert!(left && found && shape == Some(ARROW), "{left} {found} {shape:?}");
+    }
 
     #[test]
     fn the_cursors_of_macos_are_told_apart() {

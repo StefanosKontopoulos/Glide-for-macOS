@@ -2,7 +2,7 @@
 //! system bends the screen (see lens.rs), and it says how light it is there. We never get to see the screen ourselves.
 
 use crate::lens::{MIDDLE, Map};
-use crate::sys::{Image, Ref, srgb};
+use crate::sys::{self, Image, Ref, srgb};
 use objc2::Message;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, NSObject};
@@ -302,6 +302,25 @@ impl Overlay {
             if let Some(light) = s.light.as_ref().filter(|_| wanted) {
                 light.setPosition(s.inside(x + PATCH * 0.3, y + PATCH * 0.4));
             }
+        }
+    }
+
+    /// Whether the cursor can really be seen: macOS has its window on the screen, and the picture is in it.
+    pub fn there(&self) -> bool {
+        self.stages.iter().any(|s| s.visible && s.panes[CURSOR].visible && sys::on_screen(s.window.windowNumber()))
+    }
+
+    /// What macOS does when it forgets a window: it is gone, and nobody says so.
+    #[cfg(feature = "demo")]
+    pub fn lose(&self) {
+        self.stages.iter().for_each(|s| s.window.orderOut(None));
+    }
+
+    /// Takes the windows away and puts them there again, on the desktop that is in front now.
+    pub fn open_again(&mut self) {
+        for s in self.stages.iter().filter(|s| s.visible) {
+            s.window.orderOut(None);
+            s.window.orderFrontRegardless();
         }
     }
 

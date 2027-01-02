@@ -123,6 +123,8 @@ Nothing about you leaves your Mac, and Glide needs no permission.
 - **Accessibility** is optional, and only for the "Muted" badge to find the mute button of call apps.
 - **Internet:** once a day, and when you open the panel, Glide asks GitHub if there is a newer version. You can turn this off
   under App. It never downloads or installs anything by itself.
+- **Log:** if Glide ever had to bring a lost cursor back, a line with the time and the reason is in `~/Library/Logs/Glide.log`. It
+  stays on your Mac.
 
 ## Good to know
 

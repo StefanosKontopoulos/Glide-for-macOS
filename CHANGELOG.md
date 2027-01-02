@@ -3,6 +3,12 @@
 What is new for the people who use Glide for macOS. The numbers are its own; each release says which version of
 [the original](https://github.com/fr4gout/glide) is in it.
 
+## 1.0.2
+
+- The cursor no longer gets lost, as it could in a full-screen app: whenever Glide cannot be seen, it comes back by itself
+  or the normal cursor does
+- When that happens, a line about it goes into `~/Library/Logs/Glide.log`
+
 ## 1.0.1
 
 - The normal cursor no longer shows on top of Glide over the Dock

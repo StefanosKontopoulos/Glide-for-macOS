@@ -127,6 +127,32 @@ pub fn over_the_dock() -> bool {
     is
 }
 
+/// Whether macOS really has this window on the screen now, whatever the window itself believes.
+pub fn on_screen(window: isize) -> bool {
+    use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, ns_string};
+    unsafe extern "C" {
+        fn CGWindowListCopyWindowInfo(option: u32, relative: u32) -> *mut NSArray<NSDictionary<NSString, NSString>>;
+    }
+    const ONLY_THIS_ONE: u32 = 8;
+    let all = unsafe { objc2::rc::Retained::from_raw(CGWindowListCopyWindowInfo(ONLY_THIS_ONE, window as u32)) };
+    let on = all.and_then(|a| a.firstObject()).and_then(|w| w.objectForKey(ns_string!("kCGWindowIsOnscreen")));
+    // SAFETY: this one is a number and not a text
+    on.is_some_and(|n| unsafe { objc2::rc::Retained::cast_unchecked::<NSNumber>(n) }.boolValue())
+}
+
+/// Writes down that something went wrong and was put right, in ~/Library/Logs/Glide.log. It is rare, and says nothing
+/// about what anybody was doing.
+pub fn note(what: &str) {
+    use std::io::Write;
+    let Some(home) = std::env::var_os("HOME") else { return };
+    let file = std::path::Path::new(&home).join("Library/Logs/Glide.log");
+    let full = std::fs::metadata(&file).is_ok_and(|m| m.len() > 64 * 1024);
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs());
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).write(true).append(!full).truncate(full).open(file) {
+        _ = writeln!(file, "{at} {what}");
+    }
+}
+
 /// Which buttons are down, one bit for each.
 pub fn buttons() -> usize {
     #[cfg(feature = "demo")]

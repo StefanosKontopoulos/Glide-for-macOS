@@ -175,6 +175,9 @@ pub struct App {
     /// How often the mouse said it moved while the cursor stayed where it was.
     stuck: (u32, (f64, f64)),
     ask_at: f64,
+    /// How often in a row the window was not on the screen, when that was looked up last, and until when we leave the
+    /// normal cursor alone because of it.
+    lost: (u32, f64, f64),
 }
 
 thread_local! {
@@ -268,6 +271,8 @@ fn answer(words: &str) -> String {
         "quit" => quit_soon(),
         #[cfg(feature = "demo")]
         "menu" => return menu::words(),
+        #[cfg(feature = "demo")]
+        "lose" => _ = with(|app| app.overlay.lose()),
         #[cfg(feature = "demo")]
         "screens" => _ = with(App::screens_changed),
         _ => {}
@@ -414,8 +419,11 @@ fn heard(event: &NSEvent) {
 
 impl App {
     fn new(hand: Retained<menu::Hand>, mtm: MainThreadMarker) -> Self {
-        unsafe extern "C" fn tick(_: Ref, _: *mut c_void) {
-            with(App::tick);
+        unsafe extern "C" fn tick(timer: Ref, _: *mut c_void) {
+            if with(App::tick).is_none() {
+                // in the middle of something: without this it would never come again
+                unsafe { CFRunLoopTimerSetNextFireDate(timer, CFAbsoluteTimeGetCurrent() + 0.05) };
+            }
         }
         let timer = unsafe {
             let timer = CFRunLoopTimerCreate(std::ptr::null(), CFAbsoluteTimeGetCurrent() + 0.1, 1e9, 0, 0, tick, std::ptr::null());
@@ -470,6 +478,7 @@ impl App {
             costume: None,
             stuck: (0, (0.0, 0.0)),
             ask_at: now + 60.0,
+            lost: (0, now, 0.0),
         }
     }
 
@@ -552,6 +561,36 @@ impl App {
             self.cursor.hide();
             watch_for(sys::now(), 0.5);
         }
+    }
+
+    /// The normal cursor may only be hidden while ours can be seen. Now and then this asks macOS whether that is so, and if
+    /// not it opens the window again, then makes a new one, and then gives the normal cursor back for a while.
+    fn check(&mut self, now: f64) -> bool {
+        if now - self.lost.1 < 0.3 {
+            return true;
+        }
+        self.lost.1 = now;
+        if self.overlay.there() {
+            self.lost.0 = 0;
+            return true;
+        }
+        self.lost.0 += 1;
+        sys::note(&format!("the window was not on the screen, time {}", self.lost.0));
+        match self.lost.0 {
+            1 => self.overlay.open_again(),
+            2 => self.screens_changed(),
+            _ => {
+                self.lost = (0, now, now + 2.0);
+                self.rest();
+            }
+        }
+        false
+    }
+
+    /// Another app or desktop came to the front, so the next look is due soon.
+    pub fn switched(&mut self) {
+        self.watch(1.2);
+        self.lost.1 = self.lost.1.min(sys::now() - 0.2);
     }
 
     fn guarded(&mut self, on: bool) {
@@ -740,6 +779,10 @@ impl App {
         if !self.running && self.focus.0 > 0.0 && now >= self.focus.0 {
             return self.focus_done(now);
         }
+        if now < self.lost.2 {
+            self.pause();
+            return self.schedule(now);
+        }
         self.look_around(now);
         let mouse = sys::mouse();
         self.follow(mouse.x, mouse.y);
@@ -839,6 +882,10 @@ impl App {
             self.keep_hidden();
         }
         self.guarded(!sharing);
+        // not before the first picture, and not while it is faded out on purpose
+        if !sharing && self.seen.is_some() && self.fade == 1.0 && !self.check(now) {
+            return self.schedule(now);
+        }
 
         if !moving {
             // at rest: a slow breath now and then, and no picture is drawn for it

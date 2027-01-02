@@ -84,7 +84,7 @@ define_class!(
         /// Another app came to the front, or another desktop: that is when macOS brings the normal cursor back.
         #[unsafe(method(switched:))]
         fn switched(&self, _: Option<&AnyObject>) {
-            with(|app| app.watch(1.2));
+            with(App::switched);
         }
         #[unsafe(method(language:))]
         fn language(&self, _: Option<&AnyObject>) {
